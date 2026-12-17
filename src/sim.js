@@ -25,7 +25,7 @@ export function newState(seed = (Math.random() * 1e9) | 0) {
     tier: 0, mapI: 0, ci: 0, cp: {}, tech: {},
     b: [],                    // buildings: [type, x, y, d, extra]
     stats: { delivered: 0, byItem: {}, made: {} },
-    ach: {}, tut: 0, lastRecipe: {}, rates: {}, rateCash: 0,
+    ach: {}, tut: 0, tips: {}, lastRecipe: {}, rates: {}, rateCash: 0,
     savedAt: Date.now(), paused: false,
   };
 }
@@ -120,13 +120,14 @@ export function migrate(raw) {
   const base = newState(raw.seed || 1);
   const s = Object.assign(base, raw);
   s.stats = Object.assign({ delivered: 0, byItem: {}, made: {} }, raw.stats || {});
-  for (const k of ['cp', 'tech', 'ach', 'lastRecipe', 'rates']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+  for (const k of ['cp', 'tech', 'ach', 'lastRecipe', 'rates', 'tips']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
   if (!Array.isArray(s.b)) s.b = [];
   // Contract rewards can move between versions: grant every tier and land step already earned.
   for (let i = 0; i < Math.min(s.ci | 0, CONTRACTS.length); i++) {
     const c = CONTRACTS[i];
     if (c.tier) s.tier = Math.max(s.tier | 0, c.tier);
     if (c.map) s.mapI = Math.max(s.mapI | 0, c.map);
+    if (c.grant) for (const t of c.grant) s.tech[t] = 1;
   }
   s.mapI = Math.min(Math.max(0, s.mapI | 0), MAP_SIZES.length - 1);
   s.v = SAVE_VERSION;
@@ -369,6 +370,7 @@ function completeContract(w) {
   s.cash += c.reward; s.earned += c.reward;
   if (c.tier) s.tier = Math.max(s.tier, c.tier);
   if (c.map) s.mapI = Math.max(s.mapI, c.map);
+  if (c.grant) { for (const t of c.grant) s.tech[t] = 1; recalc(w); }
   w.events.push({ e: 'contract', idx: s.ci, c });
   s.ci++; s.cp = {};
 }

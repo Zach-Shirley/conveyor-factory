@@ -74,3 +74,13 @@ test('migrate grants land and tier from contracts already done', () => {
   assert.equal(s.mapI, 2);
   assert.equal(s.tier, 3);
 });
+
+test('contract 5 grants the bridge for free', () => {
+  const s = S.newState(4); s.ci = 4; s.cp = { wire: 450, gear: 149 };
+  const w = S.makeWorld(s);
+  S.progressContract(w, 'gear', 1);
+  assert.equal(w.s.ci, 5);
+  assert.ok(w.s.tech.bridge);
+  assert.equal(w.s.mapI, 2);
+  assert.ok(S.toolUnlocked(w, 'bridge'));
+});

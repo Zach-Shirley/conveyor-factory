@@ -18,35 +18,75 @@ const free = (x, y) => S.inBounds(w, x, y) && !S.at(w, x, y);
 
 // ---------- routing ----------
 // Dijkstra over free tiles from `start`, to a tile whose neighbour accepts (by `goal`).
-// Returns [{x,y,d}] belts to place (may be empty if start's neighbour is directly a goal), or null.
+// With the Bridge owned it may also hop 2–5 tiles in a straight line (entrance + exit bridge).
+// Returns [{x,y,d,t}] pieces to place (empty if start's neighbour is directly a goal), or null.
 function route(start, inDir, goal) {
   if (goal(start.x, start.y, inDir, true)) return [];   // producer's front is directly a goal
   if (!free(start.x, start.y)) return null;
+  const canBridge = !!s.tech.bridge;
+  const nk = (x, y, fd) => key(x, y) * 5 + fd + 1;      // fd = forced direction at a bridge exit, else -1
   const dist = new Map(), prev = new Map();
-  const q = [[0, start.x, start.y]];
-  dist.set(key(start.x, start.y), 0);
+  const q = [[0, start.x, start.y, -1]];
+  dist.set(nk(start.x, start.y, -1), 0);
+  const build = (x, y, fd, d) => {
+    // walk back: each node's piece points to the next node
+    const path = [{ x, y, d, t: fd >= 0 ? 'bridge' : 'belt' }];
+    let k = nk(x, y, fd);
+    while (prev.has(k)) {
+      const p = prev.get(k);
+      path.unshift({ x: p.x, y: p.y, d: p.d, t: (p.jump || p.fd >= 0) ? 'bridge' : 'belt' });
+      k = nk(p.x, p.y, p.fd);
+    }
+    const seen = new Set();
+    for (const p of path) { const kk = key(p.x, p.y); if (seen.has(kk)) return null; seen.add(kk); }
+    return bridgesValid(path) ? path : null;
+  };
   while (q.length) {
     q.sort((a, b) => a[0] - b[0]);
-    const [c, x, y] = q.shift();
-    if (c > dist.get(key(x, y))) continue;
+    const [c, x, y, fd] = q.shift();
+    if (c > dist.get(nk(x, y, fd))) continue;
     if (c > 250) break;
     for (let d = 0; d < 4; d++) {
-      const nx = x + S.DX[d], ny = y + S.DY[d];
+      if (fd >= 0 && d !== fd) continue;
       // no reversing into where items come from at the first tile
       if (x === start.x && y === start.y && d === ((inDir + 2) & 3)) continue;
-      if (goal(nx, ny, d, false)) {
-        const path = [{ x, y, d }];
-        let k = key(x, y);
-        while (prev.has(k)) { const p = prev.get(k); path.unshift({ x: p.x, y: p.y, d: p.d }); k = key(p.x, p.y); }
-        return path;
+      const nx = x + S.DX[d], ny = y + S.DY[d];
+      if (goal(nx, ny, d, false)) { const p = build(x, y, fd, d); if (p) return p; continue; }
+      const push = (cost, tx, ty, tfd, jump) => {
+        const k2 = nk(tx, ty, tfd);
+        if (!dist.has(k2) || cost < dist.get(k2)) { dist.set(k2, cost); prev.set(k2, { x, y, d, fd, jump }); q.push([cost, tx, ty, tfd]); }
+      };
+      if (free(nx, ny)) push(c + 1 + (S.oreAt(w, nx, ny) ? 4 : 0) + nearHubPenalty(nx, ny), nx, ny, -1, false);
+      // hop: this tile becomes an entrance bridge, landing 2–5 tiles ahead becomes the exit
+      if (canBridge && fd < 0) {
+        let blocked = false;
+        for (let k = 1; k <= 5; k++) {
+          const lx = x + S.DX[d] * k, ly = y + S.DY[d] * k;
+          if (!S.inBounds(w, lx, ly)) break;
+          if (k >= 2 && blocked && free(lx, ly)) { push(c + k + 8, lx, ly, d, true); break; }
+          if (!free(lx, ly)) blocked = true;
+        }
       }
-      if (!free(nx, ny)) continue;
-      const nc = c + 1 + (S.oreAt(w, nx, ny) ? 4 : 0) + nearHubPenalty(nx, ny);
-      const nk = key(nx, ny);
-      if (!dist.has(nk) || nc < dist.get(nk)) { dist.set(nk, nc); prev.set(nk, { x, y, d }); q.push([nc, nx, ny]); }
     }
   }
   return null;
+}
+// Every bridge we add must pair exactly as intended, and not re-pair existing bridges.
+function bridgesValid(path) {
+  const mine = new Map(path.filter(p => p.t === 'bridge').map(p => [key(p.x, p.y), p]));
+  if (!mine.size) return true;
+  const bridgeAt = (x, y, d) => { const p = mine.get(key(x, y)); if (p) return p.d === d ? p : null; const m = S.at(w, x, y); return m && m.t === 'bridge' && m.d === d ? m : null; };
+  const list = path.filter(p => p.t === 'bridge');
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i], d = b.d;
+    const entrance = i % 2 === 0;
+    let first = null;
+    for (let k = 1; k <= 5 && !first; k++) first = bridgeAt(b.x + S.DX[d] * k, b.y + S.DY[d] * k, d);
+    if (entrance ? first !== list[i + 1] : first) return false;
+    // nothing behind may now pair onto us
+    for (let k = 1; k <= 5; k++) { const o = bridgeAt(b.x - S.DX[d] * k, b.y - S.DY[d] * k, d); if (o && !mine.has(key(o.x, o.y))) return false; }
+  }
+  return true;
 }
 // keep the ring around the hub open so many lines can reach it
 function nearHubPenalty(x, y) { return (Math.abs(x - C) <= 2 && Math.abs(y - C) <= 2) ? 2 : 0; }
@@ -68,15 +108,22 @@ function intoGoal(M, item) {
 }
 
 // ---------- building ----------
-let placedNow = [];
+let placedNow = [], oreShort = null, scrapped = 0;
+const built = [], failsBy = {};   // {item, income, ores, tiles}
 function placeOrFail(t, x, y, d) {
   const r = S.place(w, t, x, y, d);
   if (r) throw new Error(r);
   placedNow.push([x, y]);
   busy += T_MACHINE;
 }
+let bridgesBuilt = 0;
 function layBelts(path, net) {
-  for (const p of path) { const r = S.place(w, 'belt', p.x, p.y, p.d); if (r) throw new Error('belt ' + r); placedNow.push([p.x, p.y]); net.add(key(p.x, p.y)); busy += T_BELT; }
+  for (const p of path) {
+    const r = S.place(w, p.t || 'belt', p.x, p.y, p.d);
+    if (r) throw new Error(p.t + ' ' + r);
+    placedNow.push([p.x, p.y]);
+    if (p.t === 'bridge') { busy += T_MACHINE; bridgesBuilt++; } else { net.add(key(p.x, p.y)); busy += T_BELT; }
+  }
 }
 
 function oreTiles(type, near) {
@@ -99,6 +146,7 @@ function buildProducer(item, goal, net, anchor) {
         return true;
       }
     }
+    oreShort = item;
     if (process.env.DBG) console.log('  no ore route', item, 'free tiles', oreTiles(item, anchor).length, 'anchor', anchor.x, anchor.y);
     return false;
   }
@@ -107,7 +155,9 @@ function buildProducer(item, goal, net, anchor) {
   if (mt === 'smelter') return buildSmelter(item, goal, net, anchor);
   // site the machine: free tiles near the anchor (prefer near its ore for smelters), not on ore
   const ins = Object.keys(r.in);
-  const siteNear = (mt === 'smelter') ? (oreTiles(ins[0], anchor)[0] || anchor) : anchor;
+  // machines that eat raw ore (forge: coal) sit near that ore
+  const raw = ins.find(i => !RECIPES[i]);
+  const siteNear = raw ? (oreTiles(raw, anchor)[0] || anchor) : anchor;
   const cands = [];
   const b = S.unlockedBounds(s.mapI);
   for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
@@ -120,7 +170,9 @@ function buildProducer(item, goal, net, anchor) {
     cands.push({ x, y, k: Math.abs(x - siteNear.x) + Math.abs(y - siteNear.y) * 1.01 + (25 - open) * 0.6 });
   }
   cands.sort((a, b) => a.k - b.k);
-  for (const c of cands.slice(0, 30)) {
+  // after failures with this item, try other sites first
+  const skip = raw ? Math.min(cands.length - 1, (failsBy[item] || 0) * 7) | 0 : 0;
+  for (const c of cands.slice(skip, skip + 30)) {
     for (const d of dirsToward(c, anchor)) {
       const f = { x: c.x + S.DX[d], y: c.y + S.DY[d] };
       // temporarily occupy the machine's tile so routes avoid it
@@ -174,6 +226,8 @@ function buildSmelter(item, goal, net, anchor) {
       }
     }
   }
+  oreShort = ore;
+  if (process.env.DBG) console.log('  no smelter spot', item, 'free ore', oreTiles(ore, anchor).length, 'anchor', anchor.x, anchor.y);
   return false;
 }
 function dirsToward(from, to) {
@@ -193,6 +247,9 @@ function estCost(item) {
   }
   return c;
 }
+// income lines may only use ore that still has plenty of free tiles (keep it for contracts)
+function oresOf(item, acc = new Set()) { if (!RECIPES[item]) acc.add(item); else for (const i of Object.keys(RECIPES[item].in)) oresOf(i, acc); return acc; }
+function oreSpare(item) { for (const o of oresOf(item)) if (oreTiles(o, { x: C, y: C }).length < 14) return false; return true; }
 function canMake(item) {
   if (!RECIPES[item]) return oreTiles(item, { x: C, y: C }).length > 0;
   const r = RECIPES[item], t = MACHINES[r.machine].tech;
@@ -227,30 +284,43 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
     if (T && S.techState(w, T) === 'buy') { S.buyTech(w, T.id); busy += T_THINK; }
     continue;
   }
-  const up = TECH.find(T => T.fx && S.techState(w, T) === 'buy' && T.cost < r.cash * 240 && (T.fx.ext || T.fx.mach || T.fx.market));
+  const up = TECH.find(T => T.fx && S.techState(w, T) === 'buy' && T.cost < r.cash * 240 && (T.fx.ext || T.fx.mach || T.fx.market))
+    || TECH.find(T => S.techState(w, T) === 'buy' && T.cost * 4 < s.cash);
   if (up) { S.buyTech(w, up.id); busy += T_THINK; continue; }
   // 2) build for the contract, or for income when the contract is on track
   let item = target;
   if (!item || worst < 150) {
     let best = null, bv = 0;
-    for (const k of Object.keys(ITEMS)) { if (!canMake(k)) continue; const rr = RECIPES[k]; const rate = rr ? rr.out / rr.time : 0.5; const v = rate * ITEMS[k].value / estCost(k); if (v > bv) { bv = v; best = k; } }
+    for (const k of Object.keys(ITEMS)) { if (!canMake(k) || !oreSpare(k)) continue; const rr = RECIPES[k]; const rate = rr ? rr.out / rr.time : 0.5; const v = rate * ITEMS[k].value / estCost(k); if (v > bv) { bv = v; best = k; } }
     item = best || item;
   }
   if (!item) continue;
   if (s.cash < estCost(item)) continue;
   busy += T_THINK;
-  placedNow = [];
+  placedNow = []; oreShort = null;
+  const isIncome = item !== target;
   let ok = false;
   try { ok = buildProducer(item, hubGoal, hubNet, { x: C, y: C }); } catch (e) { ok = false; if (process.env.DBG) console.log('fail', item, e.message, placedNow.length); }
   if (!ok && process.env.DBG) console.log('fail?', item, mmss(s.time), placedNow.length);
-  if (ok) modules++;
-  else { failed++; for (const [x, y] of placedNow) { S.remove(w, x, y); const k = key(x, y); hubNet.delete(k); feed.delete(k); } busy += T_THINK; }
+  if (!ok) failsBy[item] = (failsBy[item] || 0) + 1;
+  if (ok) { modules++; built.push({ item, income: isIncome, ores: oresOf(item), tiles: placedNow.slice() }); }
+  else if (oreShort && !isIncome) {
+    // Out of free ore for a contract: scrap the least valuable income module using that ore
+    // (its machines only; its belts may carry other modules' items).
+    for (const [x, y] of placedNow) { S.remove(w, x, y); const k = key(x, y); hubNet.delete(k); feed.delete(k); }
+    let pick = -1, pv = Infinity;
+    built.forEach((m, i) => { if (m.income && m.ores.has(oreShort)) { const v = ITEMS[m.item].value; if (v < pv) { pv = v; pick = i; } } });
+    if (pick >= 0) {
+      for (const [x, y] of built[pick].tiles) { const m = S.at(w, x, y); if (m && m.t !== 'belt' && m.t !== 'bridge') { S.remove(w, x, y); feed.delete(key(x, y)); } }
+      built.splice(pick, 1); scrapped++; busy += T_THINK * 2;
+    } else failed++;
+  } else { failed++; for (const [x, y] of placedNow) { S.remove(w, x, y); const k = key(x, y); hubNet.delete(k); feed.delete(k); } busy += T_THINK; }
 }
 function mmss(t) { return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
 console.log(log.join('\n'));
 console.log(minuteLog.filter((_, i) => i % 5 === 4 || i < 5).join('\n'));
 const R = S.rates(w, 30);
-console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} tech ${Object.keys(s.tech).join(',')}`);
+console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} scrapped ${scrapped} tech ${Object.keys(s.tech).join(',')}`);
 console.log('made', JSON.stringify(s.stats.made));
 if (process.env.MAP) {
   const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };

@@ -368,7 +368,9 @@ function openContracts() {
   unl.push('$' + fmt(c.reward));
   if (c.tier) unl.push(`Tier ${c.tier} tech`);
   if (c.map) unl.push(`land grows to ${MAP_SIZES[c.map]}×${MAP_SIZES[c.map]}`);
+  if (c.grant) unl.push(c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' free');
   h += `<p><b>Reward:</b> ${unl.join(' · ')}</p>`;
+  if (c.tip) h += `<p style="border-left:3px solid var(--gold);padding-left:8px">${c.tip}</p>`;
   const next = contractAt(s.ci + 1);
   h += `<h3>Next up</h3><p>#${s.ci + 2} ${esc(next.text)}: ${Object.entries(next.needs).map(([i, n]) => `${fmt(n)} ${ITEMS[i].name}`).join(', ')}</p>`;
   const r = S.rates(w, 30);
@@ -525,10 +527,11 @@ function tutTick(force) {
   const s = w.s;
   for (const el of document.querySelectorAll('.hi')) el.classList.remove('hi');
   view.hiTiles = null;
-  if (tutDone()) { $('coach').hidden = true; return; }
+  if (tutDone()) { tipTick(); return; }
   while (s.tut < TUT.length && TUT[s.tut].done()) s.tut++;
-  if (tutDone()) { $('coach').hidden = true; return; }
+  if (tutDone()) { tipTick(); return; }
   const st = TUT[s.tut];
+  $('coachSkip').hidden = false;
   if (tutShown !== s.tut || force) {
     tutShown = s.tut;
     $('coachText').innerHTML = `<small style="color:var(--gold)">${s.tut + 1}/${TUT.length}</small> ${st.text}`;
@@ -541,7 +544,23 @@ function tutTick(force) {
   }
   if (st.tiles) view.hiTiles = st.tiles();
 }
-$('coachOk').addEventListener('click', () => { w.s.tut = TUT.length; tutTick(); save(); });
+// After the tutorial, the coach shows each contract's tip once.
+let tipShown = -1;
+function tipTick() {
+  const s = w.s, c = contractAt(s.ci);
+  if (!c.tip || s.tips[s.ci]) { $('coach').hidden = true; return; }
+  if (tipShown !== s.ci) {
+    tipShown = s.ci;
+    $('coachText').innerHTML = `<small style="color:var(--gold)">Contract #${s.ci + 1} tip</small> ${c.tip}`;
+    $('coachOk').hidden = false;
+  }
+  $('coachSkip').hidden = true;
+  $('coach').hidden = sheetKind !== null;
+}
+$('coachOk').addEventListener('click', () => {
+  if (tutDone()) { w.s.tips[w.s.ci] = 1; $('coachSkip').hidden = false; tutTick(); save(); return; }
+  w.s.tut = TUT.length; tutTick(); save();
+});
 $('coachSkip').addEventListener('click', () => { w.s.tut = TUT.length; tutTick(); save(); toast('Tutorial skipped. Menu ☰ can replay it.'); });
 
 // ---------- events ----------
@@ -555,6 +574,7 @@ function handleEvents() {
       const bits = ['+$' + fmt(e.c.reward)];
       if (e.c.tier) bits.push(`Tier ${e.c.tier} tech open`);
       if (e.c.map) bits.push('more land');
+      if (e.c.grant) bits.push(e.c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' unlocked free');
       toast(`Contract #${e.idx + 1} done! ${bits.join(' · ')}`, 'gold');
       view.floaters.push({ x: C + 0.5, y: C - 1, text: '+$' + fmt(e.c.reward), age: 0, life: 1.8, color: '#ffe08a' });
     } else if (e.e === 'ach') {

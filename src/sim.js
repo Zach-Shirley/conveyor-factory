@@ -71,6 +71,10 @@ export function makeWorld(state) {
     if (!w.grid[y * MAP_W + x]) { w.grid[y * MAP_W + x] = m; w.list.push(m); }
   }
   recalc(w);
+  const sr = {};
+  let sn = 0;
+  for (const [i, r] of Object.entries(state.rates || {})) if (ITEMS[i] && r > 0) { sr[i] = r; sn += r; }
+  w.seed = { items: sr, n: sn, cash: +state.rateCash || 0 };
   return w;
 }
 
@@ -118,6 +122,12 @@ export function migrate(raw) {
   s.stats = Object.assign({ delivered: 0, byItem: {}, made: {} }, raw.stats || {});
   for (const k of ['cp', 'tech', 'ach', 'lastRecipe', 'rates']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
   if (!Array.isArray(s.b)) s.b = [];
+  // Contract rewards can move between versions: grant every tier and land step already earned.
+  for (let i = 0; i < Math.min(s.ci | 0, CONTRACTS.length); i++) {
+    const c = CONTRACTS[i];
+    if (c.tier) s.tier = Math.max(s.tier | 0, c.tier);
+    if (c.map) s.mapI = Math.max(s.mapI | 0, c.map);
+  }
   s.mapI = Math.min(Math.max(0, s.mapI | 0), MAP_SIZES.length - 1);
   s.v = SAVE_VERSION;
   return s;
@@ -383,9 +393,18 @@ export function rates(w, span = 30) {
     cash += b.cash; n += b.n;
     for (const [i, k] of Object.entries(b.items)) items[i] = (items[i] || 0) + k;
   }
-  // Average over the whole window, or over the time this world has run if shorter (min 10 s).
-  const secs = Math.max(10, Math.min(span, nowS - Math.floor(w.t0)));
+  const ran = nowS - Math.floor(w.t0);
   const per = {};
+  const seed = w.seed;
+  if (ran < span && seed && seed.n > 0) {
+    // Just loaded: blend the rate saved last session with what this session has measured so far.
+    const old = span - ran;
+    for (const [i, k] of Object.entries(items)) per[i] = k / span;
+    for (const [i, r] of Object.entries(seed.items)) per[i] = (per[i] || 0) + r * old / span;
+    return { cash: (cash + seed.cash * old) / span, n: (n + seed.n * old) / span, items: per };
+  }
+  // Average over the whole window, or over the time this world has run if shorter (min 10 s).
+  const secs = Math.max(10, Math.min(span, ran));
   for (const [i, k] of Object.entries(items)) per[i] = k / secs;
   return { cash: cash / secs, n: n / secs, items: per };
 }
@@ -533,7 +552,7 @@ export function applyOffline(w, seconds) {
 // Snapshot recent rates into the save, for offline credit next time.
 export function snapshotRates(w) {
   if (w.s.time - w.t0 < 20) return;
-  const r = rates(w, 60);
+  const r = rates(w, 30);   // same window the top bar shows
   w.s.rates = r.items;
   w.s.rateCash = r.cash;
 }

@@ -59,3 +59,18 @@ test('offline credit is capped', () => {
   assert.ok(r.capped);
   assert.equal(r.items.plate_iron, Math.floor(7200 * 0.4));
 });
+
+test('rates after reload blend the saved snapshot', () => {
+  const s = S.newState(9); s.rates = { plate_iron: 2 }; s.rateCash = 6;
+  const w = S.makeWorld(s);
+  S.step(w, 1);
+  const r = S.rates(w, 30);
+  assert.ok(r.cash > 5 && r.cash <= 6, 'cash ' + r.cash);
+  assert.ok(Math.abs(r.items.plate_iron - 2 * 29 / 30) < 0.01);
+});
+
+test('migrate grants land and tier from contracts already done', () => {
+  const s = S.migrate({ seed: 5, ci: 5, mapI: 1, tier: 2 });
+  assert.equal(s.mapI, 2);
+  assert.equal(s.tier, 3);
+});

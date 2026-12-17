@@ -11,6 +11,6 @@ Play: https://zach-shirley.github.io/conveyor-factory/
 - Desktop: wheel zoom, right-drag pan, keys 1–9 tools, R rotate, X remove, Q copy, T tech, C contracts, P pause, M mute.
 
 ## Development
-Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc.
+Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc. `node tools/bot.mjs [minutes] [seed] [actionScale]` is a real-layout player: it places extractors, machines and routed belts in the actual engine and reports when each contract finishes.
 
 All rights reserved; source is public to read.

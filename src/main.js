@@ -45,7 +45,9 @@ resize();
 function fitMap() {
   const size = MAP_SIZES[w.s.mapI];
   const availH = H - TOP() - BOT();
-  cam.z = clampZ(Math.min(W / (Math.min(size, 15) + 1), availH / (Math.min(size, 15) + 1)));
+  // Phone: fill the screen with the land. Desktop: show the land plus a ring of locked ground, at a calmer zoom.
+  const span = W >= 700 ? Math.min(size, 20) + 8 : Math.min(size, 15) + 1;
+  cam.z = clampZ(Math.min(W / span, availH / span, W >= 700 ? 40 : 96));
   cam.x = MAP_W / 2; cam.y = MAP_H / 2 + (BOT() - TOP()) / 2 / cam.z;
 }
 function clampZ(z) { return Math.max(12, Math.min(96, z)); }

@@ -103,7 +103,7 @@ export const TECH_BY_ID = Object.fromEntries(TECH.map(t => [t.id, t]));
 
 // Map: full grid is MAP_W×MAP_H; MAP_SIZES are the unlocked square sizes, centred on the hub.
 export const MAP_W = 48, MAP_H = 48;
-export const MAP_SIZES = [14, 20, 28, 36, 48];
+export const MAP_SIZES = [14, 22, 30, 38, 48];
 
 // Story contracts, in order. tier: tier reached when done. map: map size index unlocked.
 export const CONTRACTS = [
@@ -111,8 +111,8 @@ export const CONTRACTS = [
   { needs: { plate_iron: 30 }, reward: 200, text: 'Plate order' },
   { needs: { plate_copper: 40, brick: 25 }, reward: 600, tier: 2, map: 1, text: 'Builders’ supply' },
   { needs: { gear: 150 }, reward: 2000, text: 'Gearbox maker' },
-  { needs: { wire: 450, gear: 150 }, reward: 5000, tier: 3, text: 'Wiring job' },
-  { needs: { circuit: 300 }, reward: 14000, map: 2, text: 'First electronics' },
+  { needs: { wire: 450, gear: 150 }, reward: 5000, tier: 3, map: 2, text: 'Wiring job' },
+  { needs: { circuit: 300 }, reward: 14000, text: 'First electronics' },
   { needs: { steel: 400 }, reward: 22000, text: 'Steel beams' },
   { needs: { circuit: 1000, steel: 800 }, reward: 60000, tier: 4, text: 'Control panels' },
   { needs: { motor: 400 }, reward: 100000, text: 'Motor works' },

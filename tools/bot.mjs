@@ -1,0 +1,258 @@
+// Real-layout player: plays the actual engine by placing tiles. It builds production modules
+// (extractors, machines, routed belts) for the current contract, buys tech, and pays a time cost
+// for every action, like a person would. Usage: node tools/bot.mjs [minutes] [seed] [actionScale]
+import { ITEMS, RECIPES, MACHINES, TECH, MAP_W, MAP_H, contractAt } from '../src/data.js';
+import * as S from '../src/sim.js';
+
+const MINUTES = +(process.argv[2] || 30), SEED = +(process.argv[3] || 12345), ACT = +(process.argv[4] || 1);
+const T_MACHINE = 3 * ACT, T_BELT = 0.35 * ACT, T_THINK = 8 * ACT; // seconds of player time
+const w = S.makeWorld(S.newState(SEED));
+const s = w.s;
+const C = MAP_W >> 1;
+let busy = 0, modules = 0, failed = 0;
+const log = [];
+const hubNet = new Set();             // belt keys that lead to the hub
+const feed = new Map();               // machine key -> Map(item -> Set of belt keys)
+const key = (x, y) => y * MAP_W + x;
+const free = (x, y) => S.inBounds(w, x, y) && !S.at(w, x, y);
+
+// ---------- routing ----------
+// Dijkstra over free tiles from `start`, to a tile whose neighbour accepts (by `goal`).
+// Returns [{x,y,d}] belts to place (may be empty if start's neighbour is directly a goal), or null.
+function route(start, inDir, goal) {
+  if (goal(start.x, start.y, inDir, true)) return [];   // producer's front is directly a goal
+  if (!free(start.x, start.y)) return null;
+  const dist = new Map(), prev = new Map();
+  const q = [[0, start.x, start.y]];
+  dist.set(key(start.x, start.y), 0);
+  while (q.length) {
+    q.sort((a, b) => a[0] - b[0]);
+    const [c, x, y] = q.shift();
+    if (c > dist.get(key(x, y))) continue;
+    if (c > 250) break;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + S.DX[d], ny = y + S.DY[d];
+      // no reversing into where items come from at the first tile
+      if (x === start.x && y === start.y && d === ((inDir + 2) & 3)) continue;
+      if (goal(nx, ny, d, false)) {
+        const path = [{ x, y, d }];
+        let k = key(x, y);
+        while (prev.has(k)) { const p = prev.get(k); path.unshift({ x: p.x, y: p.y, d: p.d }); k = key(p.x, p.y); }
+        return path;
+      }
+      if (!free(nx, ny)) continue;
+      const nc = c + 1 + (S.oreAt(w, nx, ny) ? 4 : 0) + nearHubPenalty(nx, ny);
+      const nk = key(nx, ny);
+      if (!dist.has(nk) || nc < dist.get(nk)) { dist.set(nk, nc); prev.set(nk, { x, y, d }); q.push([nc, nx, ny]); }
+    }
+  }
+  return null;
+}
+// keep the ring around the hub open so many lines can reach it
+function nearHubPenalty(x, y) { return (Math.abs(x - C) <= 2 && Math.abs(y - C) <= 2) ? 2 : 0; }
+
+const hubGoal = (x, y, d) => {
+  const m = S.at(w, x, y);
+  if (!m) return false;
+  if (m.t === 'hub') return true;
+  return m.t === 'belt' && hubNet.has(key(x, y)) && d !== ((m.d + 2) & 3);
+};
+function intoGoal(M, item) {
+  const set = feed.get(key(M.x, M.y)).get(item);
+  return (x, y, d) => {
+    const m = S.at(w, x, y);
+    if (!m) return false;
+    if (m === M) return d !== ((M.d + 2) & 3);
+    return m.t === 'belt' && set.has(key(x, y)) && d !== ((m.d + 2) & 3);
+  };
+}
+
+// ---------- building ----------
+let placedNow = [];
+function placeOrFail(t, x, y, d) {
+  const r = S.place(w, t, x, y, d);
+  if (r) throw new Error(r);
+  placedNow.push([x, y]);
+  busy += T_MACHINE;
+}
+function layBelts(path, net) {
+  for (const p of path) { const r = S.place(w, 'belt', p.x, p.y, p.d); if (r) throw new Error('belt ' + r); placedNow.push([p.x, p.y]); net.add(key(p.x, p.y)); busy += T_BELT; }
+}
+
+function oreTiles(type, near) {
+  const b = S.unlockedBounds(s.mapI), out = [];
+  for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++)
+    if (S.oreAt(w, x, y) === type && !S.at(w, x, y)) out.push({ x, y, k: Math.abs(x - near.x) + Math.abs(y - near.y) });
+  return out.sort((a, b) => a.k - b.k);
+}
+
+// Build one producer of `item`, delivering into goal. `anchor` = where the goal is (for siting).
+function buildProducer(item, goal, net, anchor) {
+  if (!RECIPES[item]) {
+    for (const o of oreTiles(item, anchor).slice(0, 25)) {
+      for (const d of dirsToward(o, anchor)) {
+        const f = { x: o.x + S.DX[d], y: o.y + S.DY[d] };
+        const path = route(f, d, goal);
+        if (!path) continue;
+        placeOrFail('extractor', o.x, o.y, d);
+        layBelts(path, net);
+        return true;
+      }
+    }
+    if (process.env.DBG) console.log('  no ore route', item, 'free tiles', oreTiles(item, anchor).length, 'anchor', anchor.x, anchor.y);
+    return false;
+  }
+  const r = RECIPES[item];
+  const mt = r.machine;
+  if (mt === 'smelter') return buildSmelter(item, goal, net, anchor);
+  // site the machine: free tiles near the anchor (prefer near its ore for smelters), not on ore
+  const ins = Object.keys(r.in);
+  const siteNear = (mt === 'smelter') ? (oreTiles(ins[0], anchor)[0] || anchor) : anchor;
+  const cands = [];
+  const b = S.unlockedBounds(s.mapI);
+  for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+    if (!free(x, y) || S.oreAt(w, x, y)) continue;
+    if (Math.abs(x - C) <= 2 && Math.abs(y - C) <= 2) continue;
+    let nf = 0; for (let d = 0; d < 4; d++) if (free(x + S.DX[d], y + S.DY[d])) nf++;
+    if (nf < Math.min(4, ins.length + 2)) continue;
+    // prefer open ground: count free tiles within 2
+    let open = 0; for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 2; xx <= x + 2; xx++) if (free(xx, yy)) open++;
+    cands.push({ x, y, k: Math.abs(x - siteNear.x) + Math.abs(y - siteNear.y) * 1.01 + (25 - open) * 0.6 });
+  }
+  cands.sort((a, b) => a.k - b.k);
+  for (const c of cands.slice(0, 30)) {
+    for (const d of dirsToward(c, anchor)) {
+      const f = { x: c.x + S.DX[d], y: c.y + S.DY[d] };
+      // temporarily occupy the machine's tile so routes avoid it
+      const path = route(f, d, goal);
+      if (!path || path.some(p => p.x === c.x && p.y === c.y)) continue;
+      placeOrFail(mt, c.x, c.y, d);
+      const M = S.at(w, c.x, c.y);
+      if (mt !== 'smelter') S.setRecipe(w, M, item);
+      layBelts(path, net);
+      const fm = new Map(); for (const i of ins) fm.set(i, new Set());
+      feed.set(key(c.x, c.y), fm);
+      // feed each input with enough producers
+      const fx = w.fx;
+      for (const i of ins) {
+        const need = r.in[i] / r.time * fx.mach;                       // per sec at full speed
+        const prod = RECIPES[i] ? RECIPES[i].out / RECIPES[i].time * fx.mach : 0.5 * fx.ext;
+        const k = Math.max(1, Math.ceil(need / prod - 0.2));
+        for (let j = 0; j < k; j++) if (!buildProducer(i, intoGoal(M, i), fm.get(i), { x: c.x, y: c.y })) { if (j === 0) throw new Error('no feed'); break; }
+      }
+      return true;
+    }
+  }
+  if (process.env.DBG) console.log('  no site', item, 'cands', cands.length, 'anchor', anchor.x, anchor.y);
+  return false;
+}
+// Smelter right in front of an extractor (direct insertion), then route the plates out.
+function buildSmelter(item, goal, net, anchor) {
+  const r = RECIPES[item], ore = Object.keys(r.in)[0];
+  for (const o of oreTiles(ore, anchor).slice(0, 60)) {
+    for (const d of dirsToward(o, anchor)) {
+      const sx = o.x + S.DX[d], sy = o.y + S.DY[d];
+      if (!free(sx, sy)) continue;
+      for (const d2 of dirsToward({ x: sx, y: sy }, anchor)) {
+        if (d2 === ((d + 2) & 3)) continue;
+        const f = { x: sx + S.DX[d2], y: sy + S.DY[d2] };
+        if (f.x === o.x && f.y === o.y) continue;
+        // pretend the smelter tile is taken while routing
+        w.grid[key(sx, sy)] = { t: 'tmp' };
+        const path = route(f, d2, goal);
+        w.grid[key(sx, sy)] = null;
+        if (!path) continue;
+        placeOrFail('extractor', o.x, o.y, d);
+        placeOrFail('smelter', sx, sy, d2);
+        layBelts(path, net);
+        const M = S.at(w, sx, sy);
+        const fm = new Map([[ore, new Set()]]); feed.set(key(sx, sy), fm);
+        const need = r.in[ore] / r.time * w.fx.mach, prod = 0.5 * w.fx.ext;
+        const k = Math.max(1, Math.ceil(need / prod - 0.2)) - 1;
+        for (let j = 0; j < k; j++) if (!buildProducer(ore, intoGoal(M, ore), fm.get(ore), { x: sx, y: sy })) break;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function dirsToward(from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const order = Math.abs(dx) >= Math.abs(dy) ? [dx >= 0 ? 0 : 2, dy >= 0 ? 1 : 3, dy >= 0 ? 3 : 1, dx >= 0 ? 2 : 0] : [dy >= 0 ? 1 : 3, dx >= 0 ? 0 : 2, dx >= 0 ? 2 : 0, dy >= 0 ? 3 : 1];
+  return order;
+}
+
+// rough cash needed for a module (machines + ~8 belts per link)
+function estCost(item) {
+  if (!RECIPES[item]) return S.costOf(w, 'extractor') + 16;
+  const r = RECIPES[item]; const fx = w.fx;
+  let c = MACHINES[r.machine].cost + 16;
+  for (const [i, n] of Object.entries(r.in)) {
+    const need = n / r.time * fx.mach, prod = RECIPES[i] ? RECIPES[i].out / RECIPES[i].time * fx.mach : 0.5 * fx.ext;
+    c += Math.max(1, Math.ceil(need / prod - 0.2)) * estCost(i);
+  }
+  return c;
+}
+function canMake(item) {
+  if (!RECIPES[item]) return oreTiles(item, { x: C, y: C }).length > 0;
+  const r = RECIPES[item], t = MACHINES[r.machine].tech;
+  if (t && !s.tech[t]) return false;
+  if (!S.recipeOpen(w, item)) return false;
+  return Object.keys(r.in).every(canMake);
+}
+function techFor(item) {
+  const r = RECIPES[item]; if (!r) return null;
+  const t = MACHINES[r.machine].tech;
+  if (t && !s.tech[t]) { let T = TECH.find(x => x.id === t); while (T.req.some(q => !s.tech[q])) T = TECH.find(x => x.id === T.req.find(q => !s.tech[q])); return T; }
+  for (const i of Object.keys(r.in)) { const n = techFor(i); if (n) return n; }
+  return null;
+}
+
+// ---------- play ----------
+const minuteLog = [];
+let lastCi = 0;
+for (let t = 0; t < MINUTES * 60; t += 0.25) {
+  S.step(w, 0.25);
+  if (s.ci !== lastCi) { log.push(`#${s.ci} done at ${mmss(s.time)} (cash $${s.cash.toFixed(0)}, ${w.list.length} buildings)`); lastCi = s.ci; }
+  if (Math.floor(s.time) % 60 === 0 && Math.abs(s.time % 60) < 0.25) { const r = S.rates(w, 30); minuteLog.push(`${mmss(s.time)} $${r.cash.toFixed(1)}/s ${(r.n * 60).toFixed(0)}/min ext ${w.counts.extractor || 0} bld ${w.list.length}`); }
+  if (busy > 0) { busy -= 0.25; continue; }
+  w.events.length = 0;
+  // 1) unlock tech the contract needs, or upgrades worth it
+  const c = contractAt(s.ci);
+  let target = null, worst = -1;
+  const r = S.rates(w, 30);
+  for (const [i, n] of Object.entries(c.needs)) { const left = n - (s.cp[i] || 0); const rate = r.items[i] || 0; const eta = rate ? left / rate : 1e9; if (left > 0 && eta > worst) { worst = eta; target = i; } }
+  if (target && !canMake(target)) {
+    const T = techFor(target);
+    if (T && S.techState(w, T) === 'buy') { S.buyTech(w, T.id); busy += T_THINK; }
+    continue;
+  }
+  const up = TECH.find(T => T.fx && S.techState(w, T) === 'buy' && T.cost < r.cash * 240 && (T.fx.ext || T.fx.mach || T.fx.market));
+  if (up) { S.buyTech(w, up.id); busy += T_THINK; continue; }
+  // 2) build for the contract, or for income when the contract is on track
+  let item = target;
+  if (!item || worst < 150) {
+    let best = null, bv = 0;
+    for (const k of Object.keys(ITEMS)) { if (!canMake(k)) continue; const rr = RECIPES[k]; const rate = rr ? rr.out / rr.time : 0.5; const v = rate * ITEMS[k].value / estCost(k); if (v > bv) { bv = v; best = k; } }
+    item = best || item;
+  }
+  if (!item) continue;
+  if (s.cash < estCost(item)) continue;
+  busy += T_THINK;
+  placedNow = [];
+  let ok = false;
+  try { ok = buildProducer(item, hubGoal, hubNet, { x: C, y: C }); } catch (e) { ok = false; if (process.env.DBG) console.log('fail', item, e.message, placedNow.length); }
+  if (!ok && process.env.DBG) console.log('fail?', item, mmss(s.time), placedNow.length);
+  if (ok) modules++;
+  else { failed++; for (const [x, y] of placedNow) { S.remove(w, x, y); const k = key(x, y); hubNet.delete(k); feed.delete(k); } busy += T_THINK; }
+}
+function mmss(t) { return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
+console.log(log.join('\n'));
+console.log(minuteLog.filter((_, i) => i % 5 === 4 || i < 5).join('\n'));
+const R = S.rates(w, 30);
+console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} tech ${Object.keys(s.tech).join(',')}`);
+console.log('made', JSON.stringify(s.stats.made));
+if (process.env.MAP) {
+  const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };
+  for (let y = b.y0; y <= b.y1; y++) { let line = ''; for (let x = b.x0; x <= b.x1; x++) { const m = S.at(w, x, y); line += m ? (m.t === 'belt' ? '>v<^'[m.d] : (ch[m.t] || '?')) : (S.oreAt(w, x, y) ? '.' : ' '); } console.log(line); }
+}

@@ -1,0 +1,628 @@
+import {
+  GAME_ID, ITEMS, RECIPES, MACHINES, TOOL_ORDER, TECH, ACHIEVEMENTS, CONTRACTS, MAP_SIZES, MAP_W, MAP_H, contractAt,
+} from './data.js';
+import * as S from './sim.js';
+import { render, drawMachine, itemSprite } from './render.js';
+import { sfx, unlock, muted, setMuted } from './audio.js';
+import { fmt, fmtTime } from './fmt.js';
+
+const SAVE_KEY = GAME_ID + '.save';
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+
+// ---------- load ----------
+let w, offlineReport = null;
+function load() {
+  let st = null;
+  try { const raw = localStorage.getItem(SAVE_KEY); if (raw) st = S.migrate(JSON.parse(raw)); } catch (e) { console.warn('save unreadable', e); }
+  const fresh = !st;
+  if (!st) st = S.newState();
+  w = S.makeWorld(st);
+  if (!fresh) {
+    const away = (Date.now() - (st.savedAt || Date.now())) / 1000;
+    offlineReport = S.applyOffline(w, away);
+    if (offlineReport && offlineReport.n > 0) S.markAch(w, 'offline');
+  }
+  return fresh;
+}
+const fresh = load();
+function save() {
+  try { S.snapshotRates(w); localStorage.setItem(SAVE_KEY, S.serialize(w)); } catch (e) { console.warn('save failed', e); }
+}
+
+// ---------- view ----------
+const view = { plan: null, del: null, sel: null, floaters: [], hiTiles: null, lastSale: 0 };
+const cam = { x: MAP_W / 2, y: MAP_H / 2, z: 40 };
+let W = 0, H = 0, DPR = 1;
+const TOP = () => $('top').offsetHeight, BOT = () => $('bottom').offsetHeight;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+}
+window.addEventListener('resize', resize);
+resize();
+function fitMap() {
+  const size = MAP_SIZES[w.s.mapI];
+  const availH = H - TOP() - BOT();
+  cam.z = clampZ(Math.min(W / (Math.min(size, 15) + 1), availH / (Math.min(size, 15) + 1)));
+  cam.x = MAP_W / 2; cam.y = MAP_H / 2 + (BOT() - TOP()) / 2 / cam.z;
+}
+function clampZ(z) { return Math.max(12, Math.min(96, z)); }
+function clampCam() {
+  const b = S.unlockedBounds(w.s.mapI);
+  cam.x = Math.max(b.x0 - 2, Math.min(b.x1 + 3, cam.x));
+  cam.y = Math.max(b.y0 - 2, Math.min(b.y1 + 3, cam.y));
+}
+const toWorld = (px, py) => ({ x: (px - W / 2) / cam.z + cam.x, y: (py - H / 2) / cam.z + cam.y });
+const toTile = (px, py) => { const p = toWorld(px, py); return { x: Math.floor(p.x), y: Math.floor(p.y) }; };
+
+// ---------- tools ----------
+let tool = 'hand', rot = 0;
+const toolsEl = $('tools');
+function buildTools() {
+  toolsEl.innerHTML = '';
+  const add = (id, label, draw) => {
+    const b = document.createElement('button');
+    b.className = 'tool'; b.dataset.tool = id;
+    const c = document.createElement('canvas'); c.width = c.height = 68;
+    const cg = c.getContext('2d'); cg.scale(2, 2); draw(cg);
+    b.append(c);
+    const sm = document.createElement('small'); sm.textContent = label; b.append(sm);
+    if (MACHINES[id]) { const cs = document.createElement('span'); cs.className = 'cost'; b.append(cs); }
+    b.addEventListener('click', () => pickTool(id));
+    toolsEl.append(b);
+  };
+  add('hand', 'Hand', (cg) => { cg.font = '22px system-ui'; cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('✋', 17, 18); });
+  for (const t of TOOL_ORDER) add(t, MACHINES[t].name, (cg) => drawMachine(cg, t, 1, 1, 32, 0, { phase: 0.3 }));
+  add('delete', 'Remove', (cg) => { cg.strokeStyle = '#ff5468'; cg.lineWidth = 4; cg.lineCap = 'round'; cg.beginPath(); cg.moveTo(9, 9); cg.lineTo(25, 25); cg.moveTo(25, 9); cg.lineTo(9, 25); cg.stroke(); });
+}
+buildTools();
+function refreshTools() {
+  for (const b of toolsEl.children) {
+    const id = b.dataset.tool;
+    b.classList.toggle('sel', id === tool);
+    if (MACHINES[id]) {
+      const lock = !S.toolUnlocked(w, id);
+      b.classList.toggle('locked', lock);
+      const c = S.costOf(w, id);
+      const cs = b.querySelector('.cost');
+      const txt = lock ? 'Tech' : '$' + fmt(c);
+      if (cs.textContent !== txt) cs.textContent = txt;
+      cs.style.color = !lock && w.s.cash < c ? '#c98a8a' : '';
+    }
+  }
+}
+function pickTool(id) {
+  unlock();
+  if (MACHINES[id] && !S.toolUnlocked(w, id)) { toast(`${MACHINES[id].name} is locked — buy it in Tech.`, 'bad'); sfx.bad(); openTech(); return; }
+  tool = (tool === id && id !== 'hand') ? 'hand' : id;
+  sfx.click();
+  view.sel = null; closeSheet(true);
+  refreshTools();
+  if (MACHINES[tool]) hint(`${MACHINES[tool].name}: ${MACHINES[tool].desc}`);
+}
+function setRot(d) {
+  rot = d & 3;
+  $('rotArrow').style.transform = `rotate(${rot * 90}deg)`;
+}
+$('btnRotate').addEventListener('click', () => {
+  unlock();
+  if (view.sel) {
+    S.rotate(w, view.sel.x, view.sel.y);
+    const m = S.at(w, view.sel.x, view.sel.y);
+    if (m) setRot(m.d);
+    if (sheetKind === 'inspect') openInspect(view.sel.x, view.sel.y);
+  } else setRot(rot + 1);
+  sfx.rotate();
+});
+setRot(0);
+
+// ---------- input ----------
+const ptrs = new Map();
+let gesture = null; // {mode, ...}
+let hover = null;
+
+cv.addEventListener('pointerdown', (e) => {
+  unlock();
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) {
+    // pinch: cancel any one-finger action
+    const [a, b] = [...ptrs.values()];
+    gesture = { mode: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), z0: cam.z, mid: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2) };
+    view.plan = null; view.del = null;
+    return;
+  }
+  if (ptrs.size > 2) return;
+  const t = toTile(e.clientX, e.clientY);
+  const base = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, t0: performance.now(), tile: t, moved: false };
+  if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { gesture = { ...base, mode: 'pan' }; return; }
+  if (tool === 'belt') { gesture = { ...base, mode: 'belt', path: [t] }; updatePlan(); }
+  else if (tool === 'delete') { gesture = { ...base, mode: 'del', tiles: [t] }; view.del = [t]; }
+  else gesture = { ...base, mode: 'tap' };
+});
+cv.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse' && !ptrs.size) { hover = toTile(e.clientX, e.clientY); return; }
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!gesture) return;
+  if (gesture.mode === 'pinch') {
+    const [a, b] = [...ptrs.values()];
+    if (!b) return;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    cam.z = clampZ(gesture.z0 * d / Math.max(20, gesture.d0));
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    cam.x = gesture.mid.x - (mx - W / 2) / cam.z; cam.y = gesture.mid.y - (my - H / 2) / cam.z;
+    clampCam();
+    return;
+  }
+  const dist = Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy);
+  if (dist > 9) gesture.moved = true;
+  if (gesture.mode === 'tap' && gesture.moved) gesture.mode = 'pan';
+  if (gesture.mode === 'pan') {
+    cam.x = gesture.cx - (e.clientX - gesture.sx) / cam.z;
+    cam.y = gesture.cy - (e.clientY - gesture.sy) / cam.z;
+    clampCam();
+  } else if (gesture.mode === 'belt') {
+    extendPath(gesture.path, toTile(e.clientX, e.clientY));
+    updatePlan();
+  } else if (gesture.mode === 'del') {
+    const t = toTile(e.clientX, e.clientY);
+    if (!gesture.tiles.some(p => p.x === t.x && p.y === t.y)) { gesture.tiles.push(t); view.del = gesture.tiles; }
+  }
+});
+function endPointer(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (!gesture) return;
+  if (gesture.mode === 'pinch') { if (ptrs.size === 0) gesture = null; return; }
+  if (e.type === 'pointercancel') { gesture = null; view.plan = null; view.del = null; return; }
+  const gs = gesture; gesture = null;
+  if (gs.mode === 'tap') onTap(gs.tile);
+  else if (gs.mode === 'belt') commitBelt(gs.path);
+  else if (gs.mode === 'del') { let n = 0; for (const t of gs.tiles) if (S.remove(w, t.x, t.y)) n++; if (n) { sfx.remove(); if (view.sel && !S.at(w, view.sel.x, view.sel.y)) { view.sel = null; closeSheet(true); } } view.del = null; }
+  view.plan = null;
+}
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hover = null; });
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const before = toWorld(e.clientX, e.clientY);
+  cam.z = clampZ(cam.z * Math.pow(1.0015, -e.deltaY));
+  cam.x = before.x - (e.clientX - W / 2) / cam.z; cam.y = before.y - (e.clientY - H / 2) / cam.z;
+  clampCam();
+}, { passive: false });
+
+function extendPath(path, t) {
+  let last = path[path.length - 1];
+  let guard = 0;
+  while ((last.x !== t.x || last.y !== t.y) && guard++ < 200) {
+    const dx = t.x - last.x, dy = t.y - last.y;
+    const nx = Math.abs(dx) >= Math.abs(dy) ? last.x + Math.sign(dx) : last.x;
+    const ny = Math.abs(dx) >= Math.abs(dy) ? last.y : last.y + Math.sign(dy);
+    const prev = path[path.length - 2];
+    if (prev && prev.x === nx && prev.y === ny) path.pop();
+    else path.push({ x: nx, y: ny });
+    last = path[path.length - 1];
+  }
+}
+function dirTo(a, b) { return b.x > a.x ? 0 : b.y > a.y ? 1 : b.x < a.x ? 2 : 3; }
+function pathDirs(path) {
+  return path.map((p, i) => {
+    if (i < path.length - 1) return dirTo(p, path[i + 1]);
+    if (path.length > 1) return dirTo(path[i - 1], p);
+    return rot;
+  });
+}
+function updatePlan() {
+  const path = gesture.path, dirs = pathDirs(path);
+  let cash = w.s.cash;
+  view.plan = path.map((p, i) => {
+    const m = S.at(w, p.x, p.y);
+    if (m && m.t !== 'belt') return null;
+    if (!m) {
+      if (!S.inBounds(w, p.x, p.y) || cash < S.costOf(w, 'belt')) return { x: p.x, y: p.y, bad: true };
+      cash -= S.costOf(w, 'belt');
+    }
+    return { x: p.x, y: p.y, t: 'belt', d: dirs[i] };
+  }).filter(Boolean);
+}
+function commitBelt(path) {
+  view.plan = null;
+  if (path.length === 1) {
+    const p = path[0], m = S.at(w, p.x, p.y);
+    if (m && m.t === 'belt') { S.rotate(w, p.x, p.y); setRot(m.d); sfx.rotate(); return; }
+    if (m) { onTap(p); return; }
+  }
+  const dirs = pathDirs(path);
+  let placed = 0, why = '';
+  path.forEach((p, i) => {
+    const m = S.at(w, p.x, p.y);
+    if (m && m.t === 'belt') { if (m.d !== dirs[i]) S.rotate(w, p.x, p.y, dirs[i]); return; }
+    if (m) return;
+    const r = S.place(w, 'belt', p.x, p.y, dirs[i]);
+    if (r) why = why || r; else placed++;
+  });
+  if (path.length > 1) setRot(dirs[dirs.length - 1]);
+  if (placed) sfx.belt();
+  if (why && why !== 'Occupied') { toast(why, 'bad'); sfx.bad(); }
+}
+function onTap(t) {
+  const m = S.at(w, t.x, t.y);
+  if (tool === 'hand' || tool === 'delete') {
+    if (tool === 'delete') return;
+    if (!m) { view.sel = null; closeSheet(true); return; }
+    if (m.t === 'hub') { openContracts(); return; }
+    view.sel = { x: m.x, y: m.y }; setRot(m.d);
+    openInspect(m.x, m.y);
+    return;
+  }
+  // machine tools
+  if (m) {
+    if (m.t === tool) { S.rotate(w, t.x, t.y, rot); sfx.rotate(); return; }
+    if (m.t !== 'hub') { view.sel = { x: m.x, y: m.y }; openInspect(m.x, m.y); }
+    return;
+  }
+  const r = S.place(w, tool, t.x, t.y, rot);
+  if (r) { toast(r, 'bad'); sfx.bad(); }
+  else {
+    sfx.place();
+    view.floaters.push({ x: t.x + 0.5, y: t.y, text: '-$' + fmt(S.costOf(w, tool)), age: 0, life: 0.9, color: '#ff9aa6' });
+  }
+}
+
+// keyboard
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') { if (view.sel) $('btnRotate').click(); else { setRot(rot + (e.shiftKey ? 3 : 1)); sfx.rotate(); } }
+  else if (k === 'escape') { if (sheetKind) closeSheet(); else pickTool('hand'); }
+  else if (k === 'x' || k === 'delete') pickTool('delete');
+  else if (k === 'h' || k === '0') pickTool('hand');
+  else if (k === 'p' || k === ' ') { e.preventDefault(); togglePause(); }
+  else if (k === 'm') toggleMute();
+  else if (k === 't') openTech();
+  else if (k === 'c') openContracts();
+  else if (k === 'q' && hover) { const m = S.at(w, hover.x, hover.y); if (m && MACHINES[m.t]) { pickTool(m.t); setRot(m.d); } }
+  else { const t = TOOL_ORDER.find(id => MACHINES[id].key === k); if (t) pickTool(t); }
+});
+
+// ---------- top bar ----------
+$('btnTech').addEventListener('click', () => { unlock(); openTech(); });
+$('contractChip').addEventListener('click', () => { unlock(); openContracts(); });
+$('btnMenu').addEventListener('click', () => { unlock(); openMenu(); });
+$('btnPause').addEventListener('click', () => { unlock(); togglePause(); });
+$('btnMute').addEventListener('click', () => { unlock(); toggleMute(); });
+function togglePause() { w.s.paused = !w.s.paused; refreshTop(); save(); }
+function toggleMute() { setMuted(!muted); refreshTop(); }
+function refreshTop() {
+  $('btnPause').textContent = w.s.paused ? '▶' : '❚❚';
+  $('btnPause').classList.toggle('on', w.s.paused);
+  $('pausedBanner').hidden = !w.s.paused;
+  $('btnMute').textContent = muted ? '✕♪' : '♪';
+  $('btnMute').classList.toggle('on', muted);
+}
+let lastTopUpdate = 0;
+function updateTop() {
+  $('cash').textContent = '$' + fmt(w.s.cash);
+  const r = S.rates(w, 30);
+  $('rate').textContent = `+$${fmt(r.cash, 1)}/s · ${fmt(r.n * 60)}/min`;
+  const c = contractAt(w.s.ci);
+  let have = 0, need = 0;
+  for (const [i, n] of Object.entries(c.needs)) { have += Math.min(n, w.s.cp[i] || 0); need += n; }
+  const first = Object.entries(c.needs).map(([i, n]) => `${fmt(w.s.cp[i] || 0)}/${fmt(n)} ${ITEMS[i].name}`).join(' · ');
+  $('cTitle').textContent = `#${w.s.ci + 1} ${first}`;
+  $('cBar').style.width = (100 * have / need).toFixed(1) + '%';
+  $('btnTech').classList.toggle('can', TECH.some(t => S.techState(w, t) === 'buy'));
+  refreshTools();
+}
+
+// ---------- toasts / hints ----------
+function toast(text, kind = '') {
+  const d = document.createElement('div'); d.className = 'toast ' + kind; d.textContent = text;
+  $('toasts').append(d);
+  while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  setTimeout(() => d.remove(), kind === 'gold' ? 3800 : 2200);
+}
+let lastHint = '';
+function hint(text) { if (w.s.tut < TUT.length && !tutDone()) return; if (text !== lastHint) { lastHint = text; toast(text); setTimeout(() => { lastHint = ''; }, 2500); } }
+
+// ---------- sheets ----------
+let sheetKind = null, sheetOpenedAt = 0;
+function openSheet(kind, html) {
+  if (!sheetKind) sheetOpenedAt = performance.now();
+  sheetKind = kind;
+  $('sheetBody').innerHTML = html;
+  $('sheetWrap').hidden = false;
+  hydrateIcons($('sheetBody'));
+}
+function closeSheet(keepSel) {
+  $('sheetWrap').hidden = true; sheetKind = null;
+  if (!keepSel) view.sel = null;
+}
+$('sheetClose').addEventListener('click', () => closeSheet());
+// The tap that opens a sheet is followed by a click on the backdrop; ignore that one.
+$('sheetWrap').addEventListener('click', (e) => { if (e.target === $('sheetWrap') && performance.now() - sheetOpenedAt > 400) closeSheet(); });
+function icon(id, size = 24) { return `<canvas data-item="${id}" width="${size * 2}" height="${size * 2}"></canvas>`; }
+function hydrateIcons(root) {
+  for (const c of root.querySelectorAll('canvas[data-item]')) {
+    const cg = c.getContext('2d');
+    cg.drawImage(itemSprite(c.dataset.item, c.width), 0, 0);
+  }
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function openContracts() {
+  const s = w.s, c = contractAt(s.ci);
+  let h = `<h2>Contract #${s.ci + 1}: ${esc(c.text)}</h2><p>Deliver to the Hub. Everything you deliver also sells for cash.</p>`;
+  for (const [i, n] of Object.entries(c.needs)) {
+    const have = Math.min(n, s.cp[i] || 0);
+    h += `<div class="need">${icon(i)}<span>${ITEMS[i].name}</span><span class="bar"><i style="width:${100 * have / n}%"></i></span><span class="n">${fmt(have)} / ${fmt(n)}</span></div>`;
+  }
+  const unl = [];
+  unl.push('$' + fmt(c.reward));
+  if (c.tier) unl.push(`Tier ${c.tier} tech`);
+  if (c.map) unl.push(`land grows to ${MAP_SIZES[c.map]}×${MAP_SIZES[c.map]}`);
+  h += `<p><b>Reward:</b> ${unl.join(' · ')}</p>`;
+  const next = contractAt(s.ci + 1);
+  h += `<h3>Next up</h3><p>#${s.ci + 2} ${esc(next.text)}: ${Object.entries(next.needs).map(([i, n]) => `${fmt(n)} ${ITEMS[i].name}`).join(', ')}</p>`;
+  const r = S.rates(w, 30);
+  h += `<h3>Factory</h3><div class="stat"><span>Income</span><b>$${fmt(r.cash, 1)}/s</b></div><div class="stat"><span>Delivered per minute</span><b>${fmt(r.n * 60)}</b></div>`;
+  const top = Object.entries(r.items).sort((a, b) => b[1] * ITEMS[b[0]].value - a[1] * ITEMS[a[0]].value).slice(0, 6);
+  for (const [i, v] of top) h += `<div class="stat"><span>${ITEMS[i].name}</span><span>${fmt(v * 60)}/min · $${fmt(v * S.itemPrice(w, i), 1)}/s</span></div>`;
+  h += `<div class="stat"><span>Contracts done</span><b>${s.ci} / ${CONTRACTS.length}${s.ci >= CONTRACTS.length ? ' + endless' : ''}</b></div>`;
+  h += `<div class="stat"><span>Tech tier</span><b>${s.tier}</b></div><div class="stat"><span>Land</span><b>${MAP_SIZES[s.mapI]}×${MAP_SIZES[s.mapI]}</b></div>`;
+  openSheet('contracts', h);
+}
+
+function openTech() {
+  const s = w.s;
+  let h = `<h2>Tech</h2><p>Spend earnings on machines and upgrades. Contracts open each new tier. You have <b style="color:var(--gold)">$${fmt(s.cash)}</b>.</p>`;
+  for (let tier = 1; tier <= 7; tier++) {
+    const list = TECH.filter(t => t.tier === tier);
+    h += `<h3>Tier ${tier}${s.tier < tier ? ' · locked' : ''}</h3><div class="cards">`;
+    for (const t of list) {
+      const st = S.techState(w, t);
+      const cls = { owned: 'owned', buy: 'buy', poor: 'poor', tier: 'lock', req: 'lock' }[st];
+      const reqTxt = t.req.filter(r => !s.tech[r]).map(r => TECH.find(x => x.id === r).name).join(', ');
+      const stTxt = st === 'owned' ? '✓ Owned' : st === 'tier' ? `Finish contract #${CONTRACTS.findIndex(c => c.tier === tier) + 1}` : st === 'req' ? `Needs ${esc(reqTxt)}` : `$${fmt(t.cost)}`;
+      h += `<button class="card ${cls}" data-tech="${t.id}" ${st === 'buy' ? '' : 'aria-disabled="true"'}><b>${esc(t.name)}</b><span class="d">${esc(t.desc)}</span><span class="st">${stTxt}</span></button>`;
+    }
+    h += `</div>`;
+  }
+  openSheet('tech', h);
+  for (const b of $('sheetBody').querySelectorAll('[data-tech]')) b.addEventListener('click', () => {
+    const id = b.dataset.tech;
+    if (S.buyTech(w, id)) { sfx.buy(); openTech(); updateTop(); save(); }
+    else {
+      const st = S.techState(w, TECH.find(t => t.id === id));
+      if (st === 'poor') toast('Not enough cash yet.', 'bad');
+      sfx.bad();
+    }
+  });
+}
+
+function machineStatus(m) {
+  if (m.t === 'extractor') {
+    const o = S.oreAt(w, m.x, m.y);
+    const rate = 0.5 * w.fx.ext;
+    const blocked = m.out.length >= 2;
+    return `Mining <b>${ITEMS[o].name}</b>: ${fmt(rate * 60)}/min${blocked ? ' — <span style="color:#ff7a88">output blocked, connect a belt to its arrow</span>' : ''}`;
+  }
+  if (m.t === 'belt') return `Carries ${fmt(w.beltSpeed * 4 * 60)} items/min. Holding ${m.items.length}.`;
+  if (m.t === 'splitter') return 'Takes from behind; deals left, ahead, right in turn (skips blocked sides).';
+  if (m.t === 'bridge') return m.partner ? `Entrance: hops items ${m.dist - 1} tiles to the bridge ahead.` : 'Exit (or unpaired): place another bridge facing the same way 2–5 tiles ahead to pair them.';
+  if (m.t === 'sorter') return m.f ? `${ITEMS[m.f].name} goes left; everything else goes ahead.` : 'Pick the item to send left.';
+  if (!m.r) return m.t === 'smelter' ? 'Waiting for ore. It smelts whatever ore it is fed.' : '<span style="color:#ff7a88">Pick a recipe below.</span>';
+  const r = RECIPES[m.r];
+  const parts = Object.entries(r.in).map(([i, n]) => `${ITEMS[i].name} ${m.inb[i] || 0}/${n}`).join(', ');
+  const per = 60 / (r.time / w.fx.mach) * r.out;
+  let st = m.busy ? 'Working' : m.out.length ? '<span style="color:#ff7a88">Output blocked</span>' : 'Waiting for parts';
+  return `${st}. Makes <b>${fmt(per, 1)} ${ITEMS[m.r].name}/min</b> at full feed. Has: ${parts}.`;
+}
+
+function openInspect(x, y) {
+  const m = S.at(w, x, y);
+  if (!m || m.t === 'hub') return;
+  const M = MACHINES[m.t];
+  let h = `<h2>${M.name}</h2><p class="mst">${machineStatus(m)}</p>`;
+  if (m.inb && m.t !== 'smelter') {
+    h += `<h3>Recipe</h3><div class="recipes">`;
+    for (const [k, r] of Object.entries(RECIPES)) {
+      if (r.machine !== m.t) continue;
+      const open = S.recipeOpen(w, k);
+      h += `<button class="rcp ${m.r === k ? 'sel' : ''} ${open ? '' : 'lock'}" data-r="${k}"><span class="top">${icon(k, 20)}${ITEMS[k].name}${r.out > 1 ? ' ×' + r.out : ''}</span><span class="ins">${open ? Object.entries(r.in).map(([i, n]) => `${n}× ${icon(i, 20)}`).join(' ') + ` · ${r.time}s · $${fmt(S.itemPrice(w, k), 1)}` : 'Tier ' + r.tier}</span></button>`;
+    }
+    h += `</div>`;
+  }
+  if (m.t === 'smelter') {
+    h += `<h3>Smelts</h3><div class="recipes">`;
+    for (const [k, r] of Object.entries(RECIPES)) if (r.machine === 'smelter') {
+      const open = S.recipeOpen(w, k);
+      h += `<div class="rcp ${m.r === k ? 'sel' : ''} ${open ? '' : 'lock'}"><span class="top">${icon(k, 20)}${ITEMS[k].name}</span><span class="ins">${open ? Object.entries(r.in).map(([i, n]) => `${n}× ${icon(i, 20)}`).join(' ') + ` · ${r.time}s` : 'Tier ' + r.tier}</span></div>`;
+    }
+    h += `</div>`;
+  }
+  if (m.t === 'sorter') {
+    h += `<h3>Send left</h3><div class="recipes">`;
+    for (const k of Object.keys(ITEMS)) {
+      if (!(w.s.stats.byItem[k] || w.s.stats.made[k] || k.startsWith('ore') || k === 'stone' || k === 'coal')) continue;
+      h += `<button class="rcp ${m.f === k ? 'sel' : ''}" data-f="${k}"><span class="top">${icon(k, 20)}${ITEMS[k].name}</span></button>`;
+    }
+    h += `</div>`;
+  }
+  h += `<div class="btnrow"><button class="btn" id="insRot">⟳ Rotate</button><button class="btn" id="insMove">Pick up tool</button><button class="btn red" id="insDel">Remove (+$${fmt(S.costOf(w, m.t) / 1)})</button></div>`;
+  openSheet('inspect', h);
+  const body = $('sheetBody');
+  for (const b of body.querySelectorAll('[data-r]')) b.addEventListener('click', () => {
+    if (!S.recipeOpen(w, b.dataset.r)) { toast(`Unlocks at tier ${RECIPES[b.dataset.r].tier}.`, 'bad'); sfx.bad(); return; }
+    S.setRecipe(w, m, b.dataset.r); sfx.click(); openInspect(x, y);
+  });
+  for (const b of body.querySelectorAll('[data-f]')) b.addEventListener('click', () => { m.f = b.dataset.f; sfx.click(); openInspect(x, y); });
+  $('insRot').addEventListener('click', () => { S.rotate(w, x, y); setRot(m.d); sfx.rotate(); openInspect(x, y); });
+  $('insDel').addEventListener('click', () => { S.remove(w, x, y); sfx.remove(); closeSheet(); });
+  $('insMove').addEventListener('click', () => { pickTool(m.t); setRot(m.d); });
+}
+
+function openMenu() {
+  const s = w.s;
+  const got = ACHIEVEMENTS.filter(a => s.ach[a.id]).length;
+  let h = `<h2>Menu</h2><div class="btnrow"><button class="btn" id="mTut">Replay tutorial</button><button class="btn" id="mHelp">How to play</button><button class="btn" id="mFit">Recentre map</button><button class="btn" id="mReset">Reset save…</button></div>`;
+  h += `<h3>Achievements ${got} / ${ACHIEVEMENTS.length}</h3>`;
+  for (const a of ACHIEVEMENTS) h += `<div class="ach ${s.ach[a.id] ? 'got' : ''}"><span class="ic">${s.ach[a.id] ? '★' : '·'}</span><span><b>${esc(a.name)}</b><br><small>${esc(a.desc)}</small></span></div>`;
+  h += `<h3>Stats</h3><div class="stat"><span>Total earned</span><b>$${fmt(s.earned)}</b></div><div class="stat"><span>Items delivered</span><b>${fmt(s.stats.delivered)}</b></div><div class="stat"><span>Factory time</span><b>${fmtTime(s.time)}</b></div><div class="stat"><span>Buildings</span><b>${w.list.length}</b></div><div class="stat"><span>Offline</span><b>up to ${w.fx.offH} h at ${Math.round(w.fx.offE * 100)}%</b></div>`;
+  openSheet('menu', h);
+  $('mTut').addEventListener('click', () => { s.tut = 0; closeSheet(); tutTick(true); });
+  $('mFit').addEventListener('click', () => { fitMap(); closeSheet(); });
+  $('mHelp').addEventListener('click', openHelp);
+  $('mReset').addEventListener('click', () => {
+    if (confirm('Erase your factory and start over? This cannot be undone.')) { localStorage.removeItem(SAVE_KEY); skipSave = true; location.reload(); }
+  });
+}
+let skipSave = false;
+function openHelp() {
+  openSheet('help', `<h2>How to play</h2>
+  <p><b>Goal:</b> deliver items to the red Hub. Everything sells; contracts pay big and unlock tech tiers and more land.</p>
+  <p><b>Place:</b> pick a tool, tap a tile. The white arrow shows where a machine outputs. Use <b>⟳ Rotate</b> before placing, or tap a machine with ✋ and rotate it.</p>
+  <p><b>Belts:</b> with the Belt tool, drag a line. Belts follow your finger and turn corners. Belts joining from the side merge.</p>
+  <p><b>Machines</b> take input from any side except their arrow side, and push output out of the arrow.</p>
+  <p><b>Move the map:</b> drag with ✋ (or with a machine tool), pinch to zoom. Mouse: wheel zooms, right-drag pans.</p>
+  <p><b>Keys:</b> 1–9 tools, R rotate, X remove, H hand, Q copy the building under the cursor, T tech, C contracts, P pause, M mute.</p>
+  <p><b>Offline:</b> your factory keeps earning at a reduced rate while you're away (based on the last minute of deliveries).</p>`);
+}
+
+// ---------- tutorial ----------
+const C = MAP_W >> 1;
+function nearOre(type, max = 6) {
+  const out = [];
+  const b = S.unlockedBounds(w.s.mapI);
+  for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++)
+    if (S.oreAt(w, x, y) === type && !S.at(w, x, y) && Math.abs(x - C) + Math.abs(y - C) <= 9) out.push([x, y]);
+  return out.slice(0, 40);
+}
+const cnt = (t) => w.counts[t] || 0;
+const TUT = [
+  { text: 'Welcome! The red <b>HUB</b> buys anything you deliver. Tap the <b>Extractor</b> tool below.', hi: 'extractor', done: () => tool === 'extractor' || cnt('extractor') > 0 },
+  { text: 'Tap a glowing <b>iron patch</b> (grey dots). The white arrow is where ore comes out — point it toward the Hub with <b>⟳ Rotate</b> first.', tiles: () => nearOre('ore_iron'), hi: 'btnRotate', done: () => cnt('extractor') > 0 },
+  { text: 'Pick the <b>Belt</b> tool and <b>drag</b> a line from the extractor’s arrow into the Hub.', hi: 'belt', done: () => w.s.stats.delivered > 0 },
+  { text: 'Ka-ching! Iron ore sells for $1. Add <b>two more extractors</b> on iron and belt them in. A belt joining another from the side merges into it.', tiles: () => nearOre('ore_iron'), hi: 'extractor', done: () => cnt('extractor') >= 3 },
+  { text: '<b>Contract #1</b>: deliver 20 iron ore. Watch the bar at the top — tap it any time for details.', hi: 'contractChip', done: () => w.s.ci >= 1 },
+  { text: 'Contract paid, and Tier 1 tech is open. Tap <b>Tech</b> and buy the <b>Smelter</b>.', hi: 'btnTech', done: () => !!w.s.tech.smelter },
+  { text: 'Put a <b>Smelter</b> on your iron line (belt → smelter → belt → Hub). Ore in, <b>iron plates</b> out — worth 3× as much.', hi: 'smelter', done: () => (w.s.stats.byItem.plate_iron || 0) > 0 },
+  { text: 'Contract #2 wants 30 plates. One smelter keeps up with about one extractor, so add more smelters (a <b>Splitter</b> in Tech helps share a belt).', done: () => w.s.ci >= 2 },
+  { text: 'Next: <b>copper plates</b> (orange patch) and <b>bricks</b> (beige stone; 2 stone per brick). Build a line for each.', tiles: () => nearOre('ore_copper').concat(nearOre('stone')), done: () => w.s.ci >= 3 },
+  { text: 'Your land grew and Tier 2 is open. Buy the <b>Assembler</b>, place it, tap it with ✋ and set it to <b>Gear</b> (2 iron plates each).', hi: 'btnTech', done: () => (w.s.stats.made.gear || 0) > 0 },
+  { text: 'You’ve got it! Contracts unlock tiers and land; Tech spends your earnings. Your factory keeps running (slower) while you’re away. Aim for the satellite.', ok: true, done: () => false },
+];
+function tutDone() { return w.s.tut >= TUT.length; }
+let tutShown = -1;
+function tutTick(force) {
+  const s = w.s;
+  for (const el of document.querySelectorAll('.hi')) el.classList.remove('hi');
+  view.hiTiles = null;
+  if (tutDone()) { $('coach').hidden = true; return; }
+  while (s.tut < TUT.length && TUT[s.tut].done()) s.tut++;
+  if (tutDone()) { $('coach').hidden = true; return; }
+  const st = TUT[s.tut];
+  if (tutShown !== s.tut || force) {
+    tutShown = s.tut;
+    $('coachText').innerHTML = `<small style="color:var(--gold)">${s.tut + 1}/${TUT.length}</small> ${st.text}`;
+    $('coachOk').hidden = !st.ok;
+  }
+  $('coach').hidden = sheetKind !== null && sheetKind !== 'inspect';
+  if (st.hi) {
+    const el = $(st.hi) || toolsEl.querySelector(`[data-tool="${st.hi}"]`);
+    if (el) el.classList.add('hi');
+  }
+  if (st.tiles) view.hiTiles = st.tiles();
+}
+$('coachOk').addEventListener('click', () => { w.s.tut = TUT.length; tutTick(); save(); });
+$('coachSkip').addEventListener('click', () => { w.s.tut = TUT.length; tutTick(); save(); toast('Tutorial skipped. Menu ☰ can replay it.'); });
+
+// ---------- events ----------
+function handleEvents() {
+  const ev = w.events; if (!ev.length) return;
+  w.events = [];
+  let sold = false;
+  for (const e of ev) {
+    if (e.e === 'contract') {
+      sfx.contract();
+      const bits = ['+$' + fmt(e.c.reward)];
+      if (e.c.tier) bits.push(`Tier ${e.c.tier} tech open`);
+      if (e.c.map) bits.push('more land');
+      toast(`Contract #${e.idx + 1} done! ${bits.join(' · ')}`, 'gold');
+      view.floaters.push({ x: C + 0.5, y: C - 1, text: '+$' + fmt(e.c.reward), age: 0, life: 1.8, color: '#ffe08a' });
+    } else if (e.e === 'ach') {
+      const a = ACHIEVEMENTS.find(x => x.id === e.id);
+      if (a) { toast(`★ ${a.name} — ${a.desc}`, 'gold'); sfx.ach(); }
+    } else if (e.e === 'tech') {
+      toast(`Researched ${TECH.find(t => t.id === e.id).name}`, 'gold');
+    }
+  }
+  if (sold) sfx.sale();
+}
+
+// ---------- offline report ----------
+function showOffline(r) {
+  if (!r) return;
+  const lines = Object.entries(r.items).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([i, n]) => `<div class="need">${icon(i)}<span>${ITEMS[i].name}</span><span class="n" style="margin-left:auto">${fmt(n)}</span></div>`).join('');
+  openSheet('offline', `<h2>Welcome back</h2><p>You were away <b>${fmtTime(r.seconds)}</b>${r.capped ? ` (offline is capped at ${w.fx.offH} h — Tech raises it)` : ''}.</p>
+  ${r.n ? `<p>Your factory delivered <b>${fmt(r.n)}</b> items at ${Math.round(w.fx.offE * 100)}% speed and earned <b style="color:var(--gold)">$${fmt(r.cash)}</b>.${r.contracts ? ` <b>${r.contracts}</b> contract${r.contracts > 1 ? 's' : ''} completed!` : ''}</p>${lines}` : '<p>Nothing was reaching the Hub when you left, so nothing was earned.</p>'}
+  <div class="btnrow"><button class="btn red" id="offOk">Collect</button></div>`);
+  $('offOk').addEventListener('click', () => { sfx.buy(); closeSheet(); });
+}
+
+// ---------- loop ----------
+let last = performance.now(), acc = 0, saleCount = 0;
+const DT = 1 / 60;
+let lastDelivered = w.s.stats.delivered;
+function frame(now) {
+  let dt = (now - last) / 1000; last = now;
+  if (dt > 0.25) {
+    // tab was hidden: long gaps count as offline, short ones are simulated
+    if (dt > 60 && !w.s.paused) { const r = S.applyOffline(w, dt); if (r && r.n) { showOffline(r); S.markAch(w, 'offline'); } }
+    else if (!w.s.paused) { const n = Math.min(Math.floor(dt / (1 / 20)), 1200); for (let i = 0; i < n; i++) S.step(w, 1 / 20); }
+    dt = 0;
+  }
+  if (!w.s.paused) {
+    acc += dt;
+    let n = 0;
+    while (acc >= DT && n < 8) { S.step(w, DT); acc -= DT; n++; }
+    if (n >= 8) acc = 0;
+  }
+  if (w.s.stats.delivered !== lastDelivered) { lastDelivered = w.s.stats.delivered; view.lastSale = now; sfx.sale(); }
+  handleEvents();
+  for (const f of view.floaters) f.age += dt || 0.016;
+  view.floaters = view.floaters.filter(f => f.age < f.life);
+  // hover ghost (mouse)
+  if (!gesture && hover && MACHINES[tool]) {
+    const ok = !S.canPlace(w, tool, hover.x, hover.y);
+    view.plan = [ok ? { x: hover.x, y: hover.y, t: tool, d: rot } : { x: hover.x, y: hover.y, bad: !S.at(w, hover.x, hover.y) }].filter(p => p.t || p.bad);
+  } else if (!gesture) view.plan = null;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  render(g, W, H, w, cam, view);
+  if (now - lastTopUpdate > 250) {
+    lastTopUpdate = now; updateTop(); tutTick();
+    if (sheetKind === 'inspect' && view.sel) { const el = document.querySelector('.mst'); const m = S.at(w, view.sel.x, view.sel.y); if (el && m) el.innerHTML = machineStatus(m); }
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- start ----------
+setInterval(() => { if (!skipSave) save(); }, 5000);
+window.addEventListener('pagehide', () => { if (!skipSave) save(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !skipSave) save(); });
+
+function begin() {
+  $('start').hidden = true;
+  fitMap(); refreshTop(); updateTop(); tutTick(true);
+  if (offlineReport) showOffline(offlineReport);
+  requestAnimationFrame((t) => { last = t; frame(t); });
+}
+$('btnPlay').addEventListener('click', () => { unlock(); begin(); });
+if (!fresh) { $('btnPlay').textContent = 'Continue'; }
+// test hook
+window.__cf = { get w() { return w; }, get tool() { return tool; }, get ptrs() { return [...ptrs.keys()]; }, get gesture() { return gesture; }, S, cam, save, view };

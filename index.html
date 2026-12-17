@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0c0d11">
+<title>Conveyor Factory</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<header id="top">
+  <div id="money"><b id="cash">$0</b><span id="rate">+$0/s</span></div>
+  <button id="contractChip" class="chip" aria-label="Contracts"><span id="cTitle">Contract</span><span class="bar"><i id="cBar"></i></span></button>
+  <div class="tbtns">
+    <button id="btnTech" class="ib" aria-label="Tech shop">Tech</button>
+    <button id="btnPause" class="ib" aria-label="Pause">❚❚</button>
+    <button id="btnMute" class="ib" aria-label="Mute">♪</button>
+    <button id="btnMenu" class="ib" aria-label="Menu">☰</button>
+  </div>
+</header>
+
+<div id="coach" hidden><p id="coachText"></p><div class="coachRow"><button id="coachOk" hidden>Got it</button><button id="coachSkip" class="link">Skip tutorial</button></div></div>
+<div id="pausedBanner" hidden>Paused — tap ▶ to resume</div>
+<div id="toasts"></div>
+
+<footer id="bottom">
+  <div id="tools"></div>
+  <button id="btnRotate" aria-label="Rotate"><span id="rotArrow">➜</span><small>Rotate</small></button>
+</footer>
+
+<div id="sheetWrap" hidden><div id="sheet"><button id="sheetClose" aria-label="Close">✕</button><div id="sheetBody"></div></div></div>
+
+<div id="start">
+  <div class="startCard">
+    <h1>Conveyor Factory</h1>
+    <p>Mine ore. Belt it. Smelt it. Build it. Ship it.</p>
+    <button id="btnPlay">Play</button>
+    <p class="hint">Tap to place · drag to draw belts · ⟳ to rotate · two fingers to move the map</p>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

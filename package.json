@@ -1,0 +1,1 @@
+{"type":"module","private":true,"scripts":{"test":"node --test test/*.test.js"},"devDependencies":{"playwright":"^1.66.0"}}

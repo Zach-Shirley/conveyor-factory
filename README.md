@@ -1,0 +1,16 @@
+# Conveyor Factory
+
+A grid automation sim for phone and desktop. Mine ore, draw belts, smelt and assemble ever more complex products, and ship them to the Hub. Contracts unlock tech tiers and more land; the tech shop spends your earnings on new machines and upgrades. The factory keeps earning (at a capped rate) while you're away.
+
+Play: https://zach-shirley.github.io/conveyor-factory/
+
+## Controls
+- Tap a tool, tap a tile to place. ⟳ Rotate sets the output arrow.
+- Belt tool: drag to draw a line; it follows your finger round corners.
+- Hand: tap a machine to inspect it, pick a recipe, rotate or remove it. Drag to move the map; pinch to zoom.
+- Desktop: wheel zoom, right-drag pan, keys 1–9 tools, R rotate, X remove, Q copy, T tech, C contracts, P pause, M mute.
+
+## Development
+Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc.
+
+All rights reserved; source is public to read.

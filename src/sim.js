@@ -582,6 +582,8 @@ export function checkAchievements(w) {
   got('first_robot', made.robot_arm > 0);
   got('first_drone', made.drone > 0);
   got('first_sat', made.satellite > 0);
+  got('first_quantum', made.quantum_chip > 0);
+  got('first_station', made.station > 0);
   got('items_1k', s.stats.delivered >= 1000);
   got('items_100k', s.stats.delivered >= 100000);
   got('cash_1k', s.earned >= 1e3);

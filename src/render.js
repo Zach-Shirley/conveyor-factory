@@ -14,10 +14,27 @@ export function itemSprite(id, px) {
   const key = id + '@' + px;
   let c = spriteCache.get(key);
   if (c) return c;
+  if (spriteCache.size > 2000) spriteCache.clear();
   c = document.createElement('canvas');
   c.width = c.height = px;
   const g = c.getContext('2d');
   drawItem(g, id, px / 2, px / 2, px * 0.42);
+  spriteCache.set(key, c);
+  return c;
+}
+
+// Item with a soft shadow under it, for belts.
+export function beltItemSprite(id, px) {
+  px = Math.max(6, Math.round(px));
+  const key = 's' + id + '@' + px;
+  let c = spriteCache.get(key);
+  if (c) return c;
+  if (spriteCache.size > 2000) spriteCache.clear();
+  c = document.createElement('canvas');
+  c.width = c.height = Math.ceil(px * 1.25);
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(c.width / 2 + px * 0.07, c.height / 2 + px * 0.33, px * 0.38, px * 0.17, 0, 0, 7); g.fill();
+  drawItem(g, id, c.width / 2, c.height / 2, px * 0.42);
   spriteCache.set(key, c);
   return c;
 }
@@ -84,6 +101,7 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
   }
   const s = z - pad * 2;
   const on = !!opts.on, tm = opts.time || 0;
+  if (!opts.noBody) {
   // output port: a dark slot on the arrow side
   g.save(); g.rotate(d * Math.PI / 2);
   g.fillStyle = '#121419'; g.fillRect(s / 2 - z * 0.04, -z * 0.2, z * 0.1, z * 0.4);
@@ -101,6 +119,7 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
   // inner panel
   g.fillStyle = 'rgba(0,0,0,0.16)';
   g.beginPath(); roundRect(g, -s * 0.3, -s * 0.3, s * 0.6, s * 0.6, z * 0.1); g.fill();
+  }
   if (on && (t === 'smelter' || t === 'forge')) {
     const fl = 0.55 + 0.3 * Math.sin(tm * 9 + x * 0.7) + 0.15 * Math.sin(tm * 23);
     const rg = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.42);
@@ -108,6 +127,7 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
     g.fillStyle = rg; g.beginPath(); g.arc(0, 0, s * 0.42, 0, 7); g.fill();
   }
   // output arrow
+  if (!opts.noBody) {
   g.save(); g.rotate(d * Math.PI / 2);
   g.fillStyle = 'rgba(255,255,255,0.9)';
   if (t === 'splitter') {
@@ -117,7 +137,9 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
     g.save(); g.rotate(-Math.PI / 2); g.fillStyle = '#ffe08a'; tri(g, s / 2 - z * 0.02, z * 0.13); g.restore();
   } else tri(g, s / 2 - z * 0.02, z * 0.15);
   g.restore();
+  }
   // glyph
+  if (!opts.noGlyph) {
   g.fillStyle = 'rgba(20,10,10,0.75)';
   g.strokeStyle = 'rgba(20,10,10,0.75)';
   g.lineWidth = Math.max(1, z * 0.07);
@@ -143,6 +165,7 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
     case 'bridge': g.beginPath(); g.arc(0, q * 0.6, q, Math.PI, 0); g.stroke(); break;
     case 'fabricator': { const sw = on ? Math.sin(tm * 3) * 0.5 : 0; for (let k = 0; k < 4; k++) { g.save(); g.rotate(k * Math.PI / 2 + sw); g.fillRect(-q * 0.2, -q * 1.1, q * 0.4, q * 0.8); g.restore(); } break; }
   }
+  }
   if (opts.lamp) {
     g.fillStyle = on ? '#5dff9a' : 'rgba(255,255,255,0.18)';
     g.beginPath(); g.arc(-s / 2 + z * 0.16, s / 2 - z * 0.16, z * 0.055, 0, 7); g.fill();
@@ -150,6 +173,24 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
   }
   g.restore();
 }
+
+// ---------- sprite caches (big maps draw hundreds of machines a frame) ----------
+// Sprites are drawn at a quantised device-pixel size and scaled to the exact tile size.
+const tileCache = new Map();
+function tileSprite(key, zDev, draw) {
+  const q = Math.max(8, Math.round(zDev / 4) * 4);
+  const k = key + '@' + q;
+  let c = tileCache.get(k);
+  if (!c) {
+    if (tileCache.size > 3000) tileCache.clear();
+    c = document.createElement('canvas'); c.width = c.height = q;
+    draw(c.getContext('2d'), q);
+    tileCache.set(k, c);
+  }
+  return c;
+}
+const ANIM_GLYPH = { extractor: 1, assembler: 1, fabricator: 1 };
+const BELT_FRAMES = 12;
 
 // Lighten (amt > 0) or darken a #rrggbb colour.
 const shadeCache = new Map();
@@ -173,6 +214,7 @@ export function render(g, W, H, w, cam, view) {
   const sx = (tx) => Math.round((tx - cam.x) * z + W / 2);
   const sy = (ty) => Math.round((ty - cam.y) * z + H / 2);
   const ub = unlockedBounds(s.mapI);
+  const gdpr = g.getTransform().a || 1;
 
   // ground
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
@@ -180,14 +222,18 @@ export function render(g, W, H, w, cam, view) {
     const X = sx(tx), Y = sy(ty), Z = sx(tx + 1) - X, ZY = sy(ty + 1) - Y;
     const o = oreAt(w, tx, ty);
     if (o) {
-      const [bg, fg] = ORE_GROUND[o];
-      g.fillStyle = bg; g.fillRect(X, Y, Z, ZY);
-      g.fillStyle = fg;
       const h = (tx * 73856093 ^ ty * 19349663) >>> 0;
-      for (let k = 0; k < 3; k++) {
-        const ox = ((h >> (k * 5)) & 15) / 15, oy = ((h >> (k * 5 + 12)) & 15) / 15;
-        g.beginPath(); g.arc(X + (0.2 + ox * 0.6) * Z, Y + (0.2 + oy * 0.6) * Z, Z * 0.09, 0, 7); g.fill();
-      }
+      const v = h % 13;
+      g.drawImage(tileSprite(`o${o}${v}`, z * gdpr, (cg, q) => {
+        const [bg, fg] = ORE_GROUND[o];
+        cg.fillStyle = bg; cg.fillRect(0, 0, q, q);
+        cg.fillStyle = fg;
+        const hh = Math.imul(v + 1, 2654435761) >>> 0;
+        for (let k = 0; k < 3; k++) {
+          const ox = ((hh >> (k * 5)) & 15) / 15, oy = ((hh >> (k * 5 + 12)) & 15) / 15;
+          cg.beginPath(); cg.arc((0.2 + ox * 0.6) * q, (0.2 + oy * 0.6) * q, q * 0.09, 0, 7); cg.fill();
+        }
+      }), X, Y, Z, ZY);
     } else {
       g.fillStyle = ((tx + ty) & 1) ? '#181a21' : '#1b1d25';
       g.fillRect(X, Y, Z, ZY);
@@ -224,17 +270,40 @@ export function render(g, W, H, w, cam, view) {
 
   // buildings
   const phase = (w.s.time * w.beltSpeed * 2);
+  const dpr = g.getTransform().a || 1;
   const ip = z * 0.42;
   const now = w.s.time;
   for (const m of w.list) {
     if (m.x < x0 - 1 || m.x > x1 + 1 || m.y < y0 - 1 || m.y > y1 + 1) continue;
     const X = sx(m.x), Y = sy(m.y);
     if (m.t === 'belt') {
-      if (m.curve >= 0) drawCurve(g, X, Y, z, m.curve, m.d, phase);
-      else drawMachine(g, 'belt', X, Y, z, m.d, { phase });
+      const fr = Math.floor(((phase % 1) + 1) % 1 * BELT_FRAMES);
+      const spr = m.curve >= 0
+        ? tileSprite(`c${m.curve}${m.d}_${fr}`, z * dpr, (cg, q) => drawCurve(cg, 0, 0, q, m.curve, m.d, fr / BELT_FRAMES))
+        : tileSprite(`b${m.d}_${fr}`, z * dpr, (cg, q) => drawMachine(cg, 'belt', 0, 0, q, m.d, { phase: fr / BELT_FRAMES }));
+      g.drawImage(spr, X, Y, z, z);
     } else {
       const on = m.t === 'extractor' ? m.out.length < 2 && (m.warnT === undefined || now - m.warnT > 0.6) : !!m.busy;
-      drawMachine(g, m.t, X, Y, z, m.d, { on, time: now, lamp: m.t !== 'splitter' && m.t !== 'sorter' && m.t !== 'bridge' });
+      // Cached body; live parts only where they can be seen.
+      const anim = on && ANIM_GLYPH[m.t] && z >= 16;
+      g.drawImage(tileSprite(`m${m.t}${m.d}${anim ? 'n' : ''}`, z * dpr, (cg, q) => drawMachine(cg, m.t, 0, 0, q, m.d, { noGlyph: anim })), X, Y, z, z);
+      if (anim) drawMachine(g, m.t, X, Y, z, m.d, { noBody: true, on, time: now });
+      if (on && (m.t === 'smelter' || m.t === 'forge')) {
+        g.globalAlpha = Math.max(0, Math.min(1, 0.55 + 0.3 * Math.sin(now * 9 + m.x * 0.7) + 0.15 * Math.sin(now * 23)));
+        g.drawImage(tileSprite('glow', z * dpr, (cg, q) => {
+          const rg = cg.createRadialGradient(q / 2, q / 2, 0, q / 2, q / 2, q * 0.35);
+          rg.addColorStop(0, 'rgba(255,210,110,0.75)'); rg.addColorStop(1, 'rgba(255,120,40,0)');
+          cg.fillStyle = rg; cg.fillRect(0, 0, q, q);
+        }), X, Y, z, z);
+        g.globalAlpha = 1;
+      }
+      if (z >= 16 && m.t !== 'splitter' && m.t !== 'sorter' && m.t !== 'bridge') {
+        g.drawImage(tileSprite(on ? 'lamp1' : 'lamp0', z * dpr, (cg, q) => {
+          const lx = q * 0.24, ly = q * 0.76;
+          if (on) { cg.fillStyle = 'rgba(93,255,154,0.25)'; cg.beginPath(); cg.arc(lx, ly, q * 0.11, 0, 7); cg.fill(); }
+          cg.fillStyle = on ? '#5dff9a' : 'rgba(255,255,255,0.18)'; cg.beginPath(); cg.arc(lx, ly, q * 0.055, 0, 7); cg.fill();
+        }), X, Y, z, z);
+      }
       // status
       if (m.inb) {
         if (m.r) {
@@ -272,10 +341,8 @@ export function render(g, W, H, w, cam, view) {
       } else {
         px = 0.5 + DX[m.d] * (o.p - 0.5); py = 0.5 + DY[m.d] * (o.p - 0.5);
       }
-      const spr = itemSprite(o.i, ip);
-      const ix = X + px * z, iy = Y + py * z;
-      g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(ix + z * 0.03, iy + z * 0.14, z * 0.16, z * 0.07, 0, 0, 7); g.fill();
-      g.drawImage(spr, ix - spr.width / 2, iy - spr.height / 2);
+      const spr = z >= 16 ? beltItemSprite(o.i, ip) : itemSprite(o.i, ip);
+      g.drawImage(spr, X + px * z - spr.width / 2, Y + py * z - spr.height / 2);
     }
   }
   // bridge flights: draw a faint arc

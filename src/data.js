@@ -24,6 +24,8 @@ export const ITEMS = {
   robot_arm:   { name: 'Robot arm',    color: '#ff6b6b', shape: 7, value: 330 },
   drone:       { name: 'Drone',        color: '#c77dff', shape: 7, value: 750 },
   satellite:   { name: 'Satellite',    color: '#fff3b0', shape: 7, value: 5200 },
+  quantum_chip:{ name: 'Quantum chip', color: '#b388ff', shape: 4, value: 260 },
+  station:     { name: 'Space station',color: '#7df9ff', shape: 6, value: 20000 },
 };
 
 export const ORES = ['ore_iron', 'ore_copper', 'stone', 'coal', 'quartz'];
@@ -45,6 +47,8 @@ export const RECIPES = {
   robot_arm:    { machine: 'fabricator', in: { motor: 1, processor: 1, frame: 1 }, out: 1, time: 8, tier: 0 },
   drone:        { machine: 'fabricator', in: { robot_arm: 1, battery: 2, processor: 1 }, out: 1, time: 10, tier: 6 },
   satellite:    { machine: 'fabricator', in: { drone: 4, frame: 4, processor: 4 }, out: 1, time: 20, tier: 7 },
+  quantum_chip: { machine: 'assembler', in: { processor: 2, glass: 2, battery: 1 }, out: 1, time: 8, tier: 8 },
+  station:      { machine: 'fabricator', in: { satellite: 2, quantum_chip: 4, frame: 8 }, out: 1, time: 40, tier: 8 },
 };
 
 // size is always 1x1 except the hub.
@@ -98,6 +102,8 @@ export const TECH = [
   { id: 'belt4',     name: 'Hyper belts',        cost: 1500000, tier: 7, req: ['belt3'],      desc: 'Belts move 4× base speed.', fx: { belt: 4 } },
   { id: 'mach4',     name: 'Quantum servos',     cost: 4000000, tier: 7, req: ['mach3'],      desc: 'Machines work 4× base speed.', fx: { mach: 4 } },
   { id: 'market5',   name: 'Galactic market',    cost: 6000000, tier: 7, req: ['market4'],    desc: 'Everything sells for 4.5× base.', fx: { market: 4.5 } },
+  { id: 'ext5',      name: 'Core taps',          cost: 60000000, tier: 8, req: ['ext4'],      desc: 'Extractors mine 6× base speed.', fx: { ext: 6 } },
+  { id: 'mach5',     name: 'Zero-point drives',  cost: 80000000, tier: 8, req: ['mach4'],     desc: 'Machines work 6× base speed.', fx: { mach: 6 } },
 ];
 export const TECH_BY_ID = Object.fromEntries(TECH.map(t => [t.id, t]));
 
@@ -124,14 +130,17 @@ export const CONTRACTS = [
   { needs: { drone: 800 }, reward: 5000000, text: 'Air delivery' },
   { needs: { drone: 2500, battery: 12000 }, reward: 12000000, text: 'Drone swarm' },
   { needs: { satellite: 200 }, reward: 30000000, text: 'Orbit' },
-  { needs: { satellite: 800 }, reward: 100000000, text: 'Constellation' },
+  { needs: { satellite: 800 }, reward: 100000000, tier: 8, text: 'Constellation' },
+  { needs: { quantum_chip: 1200 }, reward: 200000000, text: 'Quantum leap', tip: 'Tier 8: <b>Quantum chips</b> are 2 processors + 2 glass + 1 battery in an assembler. Copy a working processor line with the <b>Copy</b> tool to grow fast.' },
+  { needs: { quantum_chip: 3000, satellite: 400 }, reward: 450000000, text: 'Ground control' },
+  { needs: { station: 150 }, reward: 3000000000, text: 'Station in orbit', tip: 'The last build: a <b>Space station</b> takes 2 satellites, 4 quantum chips and 8 frames in a fabricator.' },
 ];
 
 // After the story: endless contracts that grow.
 export function endlessContract(k) {
   const picks = [
     { satellite: 40 }, { drone: 150, robot_arm: 60 }, { satellite: 30, motor: 300 },
-    { processor: 600, frame: 300 }, { satellite: 60 },
+    { processor: 600, frame: 300 }, { satellite: 60 }, { station: 3, quantum_chip: 200 }, { quantum_chip: 400 },
   ];
   const base = picks[k % picks.length];
   const mult = Math.pow(1.35, k);
@@ -172,7 +181,9 @@ export const ACHIEVEMENTS = [
   { id: 'cash_1b', name: 'Tycoon', desc: 'Earn $1B in total.' },
   { id: 'contracts_5', name: 'Reliable', desc: 'Complete 5 contracts.' },
   { id: 'contracts_10', name: 'Trusted supplier', desc: 'Complete 10 contracts.' },
-  { id: 'contracts_story', name: 'Constellation', desc: 'Complete every story contract.' },
+  { id: 'contracts_story', name: 'Mission complete', desc: 'Complete every story contract.' },
+  { id: 'first_quantum', name: 'Superposition', desc: 'Make a quantum chip.' },
+  { id: 'first_station', name: 'Home in orbit', desc: 'Make a space station.' },
   { id: 'belts_100', name: 'Spaghetti', desc: 'Have 100 belts at once.' },
   { id: 'belts_500', name: 'Belt city', desc: 'Have 500 belts at once.' },
   { id: 'ext_20', name: 'Drill team', desc: 'Have 20 extractors at once.' },

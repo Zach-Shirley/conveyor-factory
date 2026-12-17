@@ -437,7 +437,8 @@ function openContracts() {
 function openTech() {
   const s = w.s;
   let h = `<h2>Tech</h2><p>Spend earnings on machines and upgrades. Contracts open each new tier. You have <b style="color:var(--gold)">$${fmt(s.cash)}</b>.</p>`;
-  for (let tier = 1; tier <= 7; tier++) {
+  const maxTier = Math.max(...TECH.map(t => t.tier));
+  for (let tier = 1; tier <= maxTier; tier++) {
     const list = TECH.filter(t => t.tier === tier);
     h += `<h3>Tier ${tier}${s.tier < tier ? ' · locked' : ''}</h3><div class="cards">`;
     for (const t of list) {
@@ -572,7 +573,7 @@ const TUT = [
   { text: 'Contract #2 wants 30 plates. One smelter keeps up with about one extractor, so add more smelters (a <b>Splitter</b> in Tech helps share a belt).', done: () => w.s.ci >= 2 },
   { text: 'Next: <b>copper plates</b> (orange patch) and <b>bricks</b> (beige stone; 2 stone per brick). Build a line for each.', tiles: () => nearOre('ore_copper').concat(nearOre('stone')), done: () => w.s.ci >= 3 },
   { text: 'Your land grew and Tier 2 is open. Buy the <b>Assembler</b>, place it, tap it with ✋ and set it to <b>Gear</b> (2 iron plates each).', hi: 'btnTech', done: () => (w.s.stats.made.gear || 0) > 0 },
-  { text: 'You’ve got it! Contracts unlock tiers and land; Tech spends your earnings. Your factory keeps running (slower) while you’re away. Aim for the satellite.', ok: true, done: () => false },
+  { text: 'You’ve got it! Contracts unlock tiers and land; Tech spends your earnings. Your factory keeps running (slower) while you’re away. Aim for the space station.', ok: true, done: () => false },
 ];
 function tutDone() { return w.s.tut >= TUT.length; }
 let tutShown = -1;

@@ -133,3 +133,12 @@ test('blueprint copy, rotate and paste keeps machines, recipes and sorter filter
   assert.equal(r1.w, bp.h);
   assert.equal(r1.parts.find(p => p.t === 'belt').d, 1);
 });
+
+test('late game: an old save past Constellation gets tier 8 and the quantum chip recipe', () => {
+  const s = S.migrate({ v: 1, seed: 3, ci: 18, tier: 7, mapI: 4, cash: 0, b: [] });
+  assert.equal(s.tier, 8);
+  const w = S.makeWorld(s);
+  assert.ok(S.recipeOpen(w, 'quantum_chip'));
+  assert.ok(S.recipeOpen(w, 'station'));
+  assert.equal(S.recipesFor(w, 'fabricator').includes('station'), true);
+});

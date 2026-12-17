@@ -75,6 +75,7 @@ export function makeWorld(state) {
   let sn = 0;
   for (const [i, r] of Object.entries(state.rates || {})) if (ITEMS[i] && r > 0) { sr[i] = r; sn += r; }
   w.seed = { items: sr, n: sn, cash: +state.rateCash || 0 };
+  settleContract(w);
   return w;
 }
 
@@ -362,6 +363,15 @@ export function progressContract(w, item, n) {
   s.cp[item] = Math.min(need, cur + n);
   for (const [i, k] of Object.entries(c.needs)) if ((s.cp[i] || 0) < k) return;
   completeContract(w);
+}
+
+// A save may already meet the current contract (e.g. its target was lowered in an update): pay it out.
+export function settleContract(w) {
+  for (let guard = 0; guard < 5; guard++) {
+    const c = contractAt(w.s.ci);
+    if (!Object.entries(c.needs).every(([i, n]) => (w.s.cp[i] || 0) >= n)) return;
+    completeContract(w);
+  }
 }
 
 function completeContract(w) {

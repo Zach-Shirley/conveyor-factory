@@ -84,3 +84,11 @@ test('contract 5 grants the bridge for free', () => {
   assert.equal(w.s.mapI, 2);
   assert.ok(S.toolUnlocked(w, 'bridge'));
 });
+
+test('old save past the lowered motor target gets the contract on load', () => {
+  const s = S.migrate({ seed: 6, ci: 8, cp: { motor: 350 }, tier: 4, mapI: 3, cash: 0 });
+  const w = S.makeWorld(s);
+  assert.equal(w.s.ci, 9);
+  assert.equal(w.s.cash, 90000);
+  assert.ok(w.events.some(e => e.e === 'contract'));
+});

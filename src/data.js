@@ -115,7 +115,7 @@ export const CONTRACTS = [
   { needs: { circuit: 300 }, reward: 14000, text: 'First electronics', tip: '<b>Circuits</b> need 1 iron plate + 3 wire. Feed one assembler from two sides: plates on one belt, wire on another. Belts in the way? Your free <b>Bridge</b>: place two facing the same way, up to 4 tiles apart, and items hop over everything between.' },
   { needs: { steel: 300 }, reward: 20000, text: 'Steel beams', tip: '<b>Steel</b> comes from the Forge (Tech): 2 iron plates + 1 coal. Coal is the dark patch.' },
   { needs: { circuit: 800, steel: 600 }, reward: 55000, tier: 4, map: 3, text: 'Control panels', tip: 'Sharing one belt for two items? A <b>Sorter</b> (Tech) sends the item you pick to its left and everything else straight on.' },
-  { needs: { motor: 400 }, reward: 100000, text: 'Motor works', tip: '<b>Motors</b> take steel, 2 gears and a circuit: three inputs, one per side of the assembler.' },
+  { needs: { motor: 300 }, reward: 90000, text: 'Motor works', tip: '<b>Motors</b> take steel, 2 gears and a circuit: three inputs, one per side of the assembler. Parts sharing one belt? Put a <b>Sorter</b> in front: the item you pick turns left, the rest goes straight, so each lands on its own side.' },
   { needs: { frame: 500, glass: 1000 }, reward: 160000, tier: 5, text: 'Glass house', tip: '<b>Glass</b> is quartz (the pale patch) through a smelter. <b>Frames</b> are 2 steel + 3 bricks.' },
   { needs: { processor: 1000 }, reward: 300000, text: 'Silicon valley' },
   { needs: { motor: 2000, battery: 2000 }, reward: 600000, tier: 6, text: 'Power tools' },

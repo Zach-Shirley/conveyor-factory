@@ -92,3 +92,44 @@ test('old save past the lowered motor target gets the contract on load', () => {
   assert.equal(w.s.cash, 90000);
   assert.ok(w.events.some(e => e.e === 'contract'));
 });
+
+test('blueprint copy, rotate and paste keeps machines, recipes and sorter filters', () => {
+  const s = S.newState(9); s.cash = 1e7; s.tier = 3; s.mapI = 2; for (const k of ['assembler', 'sorter', 'splitter']) s.tech[k] = 1;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  // find an empty 3x2 spot away from ore
+  let ax, ay;
+  outer: for (let y = b.y0; y < b.y1 - 6; y++) for (let x = b.x0; x < b.x1 - 8; x++) {
+    for (let k = 0; k < 9; k++) for (let j = 0; j < 6; j++) if (S.at(w, x + k, y + j) || S.oreAt(w, x + k, y + j)) continue;
+    let clear = true;
+    for (let k = 0; k < 9 && clear; k++) for (let j = 0; j < 6; j++) if (S.at(w, x + k, y + j)) { clear = false; break; }
+    if (clear) { ax = x; ay = y; break outer; }
+  }
+  assert.ok(ax !== undefined);
+  assert.equal(S.place(w, 'belt', ax, ay, 0), '');
+  assert.equal(S.place(w, 'assembler', ax + 1, ay, 0), '');
+  S.setRecipe(w, S.at(w, ax + 1, ay), 'gear');
+  const st = S.toolUnlocked(w, 'sorter');
+  if (st) { assert.equal(S.place(w, 'sorter', ax + 2, ay + 1, 1), ''); S.at(w, ax + 2, ay + 1).f = 'plate_iron'; }
+  const bp = S.captureBlueprint(w, ax - 1, ay - 1, ax + 3, ay + 2);
+  assert.equal(bp.parts.length, st ? 3 : 2);
+  assert.equal(bp.w, st ? 3 : 2);
+  const cash0 = s.cash;
+  const plan = S.planBlueprint(w, bp, ax + 4, ay);
+  assert.equal(plan.ok, bp.parts.length);
+  const r = S.pasteBlueprint(w, bp, ax + 4, ay);
+  assert.equal(r.placed, bp.parts.length);
+  assert.equal(Math.round(cash0 - s.cash), Math.round(plan.cost));
+  assert.equal(S.at(w, ax + 5, ay).r, 'gear');
+  if (st) assert.equal(S.at(w, ax + 6, ay + 1).f, 'plate_iron');
+  // pasting on top of itself skips occupied tiles
+  const again = S.pasteBlueprint(w, bp, ax + 4, ay);
+  assert.equal(again.placed, 0);
+  assert.equal(again.skipped.Occupied, bp.parts.length);
+  // rotation: 4 quarter turns give the original back
+  let rb = bp; for (let k = 0; k < 4; k++) rb = S.rotateBlueprint(rb);
+  assert.deepEqual(rb, bp);
+  const r1 = S.rotateBlueprint(bp);
+  assert.equal(r1.w, bp.h);
+  assert.equal(r1.parts.find(p => p.t === 'belt').d, 1);
+});

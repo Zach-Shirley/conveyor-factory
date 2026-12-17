@@ -177,6 +177,7 @@ export const ACHIEVEMENTS = [
   { id: 'belts_500', name: 'Belt city', desc: 'Have 500 belts at once.' },
   { id: 'ext_20', name: 'Drill team', desc: 'Have 20 extractors at once.' },
   { id: 'splitter', name: 'Fair shares', desc: 'Build a splitter.' },
+  { id: 'blueprint', name: 'Copy that', desc: 'Paste a blueprint.' },
   { id: 'map_max', name: 'Room to grow', desc: 'Unlock the full map.' },
   { id: 'tput_60', name: 'Steady flow', desc: 'Deliver 60 items a minute.' },
   { id: 'tput_600', name: 'Firehose', desc: 'Deliver 600 items a minute.' },

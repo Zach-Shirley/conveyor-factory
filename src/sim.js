@@ -625,3 +625,71 @@ export function buyTech(w, id) {
   w.events.push({ e: 'tech', id });
   return true;
 }
+
+// ---------- blueprints (copy / paste a block of machines) ----------
+// A blueprint is { w, h, parts: [{ x, y, t, d, r?, f? }] } with x, y relative to its top-left.
+export function captureBlueprint(w, ax, ay, bx, by) {
+  const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+  const parts = [];
+  for (const m of w.list) {
+    if (m.t === 'hub' || !MACHINES[m.t]) continue;
+    if (m.x < x0 || m.x > x1 || m.y < y0 || m.y > y1) continue;
+    const p = { x: m.x - x0, y: m.y - y0, t: m.t, d: m.d };
+    if (m.inb && m.r) p.r = m.r;
+    if (m.t === 'sorter' && m.f) p.f = m.f;
+    parts.push(p);
+  }
+  if (!parts.length) return null;
+  // trim to the machines' own bounds
+  const mx = Math.min(...parts.map(p => p.x)), my = Math.min(...parts.map(p => p.y));
+  for (const p of parts) { p.x -= mx; p.y -= my; }
+  return { w: Math.max(...parts.map(p => p.x)) + 1, h: Math.max(...parts.map(p => p.y)) + 1, parts };
+}
+
+// Quarter turn clockwise.
+export function rotateBlueprint(bp) {
+  return {
+    w: bp.h, h: bp.w,
+    parts: bp.parts.map(p => ({ ...p, x: bp.h - 1 - p.y, y: p.x, d: (p.d + 1) & 3 })),
+  };
+}
+
+// What pasting at (ax, ay) would do: each part marked ok/bad, plus the total cost of the ok ones.
+export function planBlueprint(w, bp, ax, ay) {
+  const counts = { ...w.counts };
+  let cash = w.s.cash, cost = 0;
+  const parts = bp.parts.map(p => {
+    const x = ax + p.x, y = ay + p.y, t = p.t;
+    let why = '';
+    if (!MACHINES[t]) why = 'Unknown';
+    else if (!toolUnlocked(w, t)) why = 'Locked';
+    else if (!inBounds(w, x, y)) why = 'Outside your land';
+    else if (at(w, x, y)) why = 'Occupied';
+    else if (t === 'extractor' && !oreAt(w, x, y)) why = 'Extractors go on ore';
+    let c = 0;
+    if (!why) {
+      c = machineCost(t, counts[t] || 0);
+      if (cash < c) why = 'Not enough cash';
+      else { cash -= c; cost += c; counts[t] = (counts[t] || 0) + 1; }
+    }
+    return { x, y, t, d: p.d, why, cost: c };
+  });
+  return { parts, cost, ok: parts.filter(p => !p.why).length };
+}
+
+export function pasteBlueprint(w, bp, ax, ay) {
+  let placed = 0, cost = 0;
+  const skipped = {};
+  for (const p of bp.parts) {
+    const x = ax + p.x, y = ay + p.y;
+    const c = MACHINES[p.t] ? costOf(w, p.t) : 0;
+    const why = place(w, p.t, x, y, p.d);
+    if (why) { skipped[why] = (skipped[why] || 0) + 1; continue; }
+    placed++; cost += c;
+    const m = at(w, x, y);
+    if (p.r && m.inb && RECIPES[p.r] && RECIPES[p.r].machine === m.t && recipeOpen(w, p.r)) m.r = p.r;
+    if (p.f && m.t === 'sorter' && ITEMS[p.f]) m.f = p.f;
+  }
+  if (placed) w.events.push({ e: 'paste', n: placed });
+  return { placed, cost, skipped };
+}

@@ -31,7 +31,7 @@ function save() {
 }
 
 // ---------- view ----------
-const view = { plan: null, del: null, sel: null, floaters: [], hiTiles: null, lastSale: 0 };
+const view = { plan: null, del: null, box: null, bpGhost: null, sel: null, floaters: [], hiTiles: null, lastSale: 0 };
 const cam = { x: MAP_W / 2, y: MAP_H / 2, z: 40 };
 let W = 0, H = 0, DPR = 1;
 const TOP = () => $('top').offsetHeight, BOT = () => $('bottom').offsetHeight;
@@ -61,6 +61,10 @@ const toTile = (px, py) => { const p = toWorld(px, py); return { x: Math.floor(p
 
 // ---------- tools ----------
 let tool = 'hand', rot = 0;
+// Blueprint held by the Copy tool (kept in the save so it survives reloads).
+let bp = validBp(w.s.bp) ? w.s.bp : null, bpAt = null;
+function validBp(b) { return b && Array.isArray(b.parts) && b.parts.length && b.parts.every(p => MACHINES[p.t] && Number.isInteger(p.x) && Number.isInteger(p.y)); }
+function setBp(b) { bp = b; w.s.bp = b || undefined; bpAt = null; view.bpGhost = null; refreshTools(); }
 const toolsEl = $('tools');
 function buildTools() {
   toolsEl.innerHTML = '';
@@ -77,6 +81,7 @@ function buildTools() {
   };
   add('hand', 'Hand', (cg) => { cg.font = '22px system-ui'; cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('✋', 17, 18); });
   for (const t of TOOL_ORDER) add(t, MACHINES[t].name, (cg) => drawMachine(cg, t, 1, 1, 32, 0, { phase: 0.3 }));
+  add('copy', 'Copy', (cg) => { cg.strokeStyle = '#ffe08a'; cg.lineWidth = 2.5; cg.setLineDash([4, 3]); cg.strokeRect(6, 6, 16, 16); cg.setLineDash([]); cg.fillStyle = '#ffe08a'; cg.fillRect(14, 14, 15, 15); cg.fillStyle = '#1f1418'; cg.fillRect(17, 17, 9, 9); });
   add('delete', 'Remove', (cg) => { cg.strokeStyle = '#ff5468'; cg.lineWidth = 4; cg.lineCap = 'round'; cg.beginPath(); cg.moveTo(9, 9); cg.lineTo(25, 25); cg.moveTo(25, 9); cg.lineTo(9, 25); cg.stroke(); });
 }
 buildTools();
@@ -84,6 +89,7 @@ function refreshTools() {
   for (const b of toolsEl.children) {
     const id = b.dataset.tool;
     b.classList.toggle('sel', id === tool);
+    if (id === 'copy') { const sm = b.querySelector('small'); const txt = bp ? 'Paste' : 'Copy'; if (sm.textContent !== txt) sm.textContent = txt; }
     if (MACHINES[id]) {
       const lock = !S.toolUnlocked(w, id);
       b.classList.toggle('locked', lock);
@@ -97,6 +103,14 @@ function refreshTools() {
 }
 function pickTool(id) {
   unlock();
+  if (id === 'copy') {
+    sfx.click(); view.sel = null; closeSheet(true);
+    if (tool === 'copy' && bp) { setBp(null); hint('Copy: drag over machines to copy them.'); return; }
+    if (tool === 'copy') { tool = 'hand'; refreshTools(); return; }
+    tool = 'copy'; bpAt = null; refreshTools();
+    hint(bp ? bpHint() : 'Copy: drag a box over machines to copy them.');
+    return;
+  }
   if (MACHINES[id] && !S.toolUnlocked(w, id)) { toast(`${MACHINES[id].name} is locked — buy it in Tech.`, 'bad'); sfx.bad(); openTech(); return; }
   tool = (tool === id && id !== 'hand') ? 'hand' : id;
   sfx.click();
@@ -110,7 +124,12 @@ function setRot(d) {
 }
 $('btnRotate').addEventListener('click', () => {
   unlock();
-  if (view.sel) {
+  if (tool === 'copy' && bp) {
+    // keep the ghost centred where it was
+    const c = bpAt && { x: bpAt.x + (bp.w >> 1), y: bpAt.y + (bp.h >> 1) };
+    setBp(S.rotateBlueprint(bp));
+    if (c) bpAt = { x: c.x - (bp.w >> 1), y: c.y - (bp.h >> 1) };
+  } else if (view.sel) {
     S.rotate(w, view.sel.x, view.sel.y);
     const m = S.at(w, view.sel.x, view.sel.y);
     if (m) setRot(m.d);
@@ -138,10 +157,11 @@ cv.addEventListener('pointerdown', (e) => {
   }
   if (ptrs.size > 2) return;
   const t = toTile(e.clientX, e.clientY);
-  const base = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, t0: performance.now(), tile: t, moved: false };
+  const base = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, t0: performance.now(), tile: t, moved: false, pt: e.pointerType };
   if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { gesture = { ...base, mode: 'pan' }; return; }
   if (tool === 'belt') { gesture = { ...base, mode: 'belt', path: [t] }; updatePlan(); }
   else if (tool === 'delete') { gesture = { ...base, mode: 'del', tiles: [t] }; view.del = [t]; }
+  else if (tool === 'copy' && !bp) { gesture = { ...base, mode: 'box', a: t, b: t }; view.box = { a: t, b: t }; }
   else gesture = { ...base, mode: 'tap' };
 });
 cv.addEventListener('pointermove', (e) => {
@@ -169,6 +189,8 @@ cv.addEventListener('pointermove', (e) => {
   } else if (gesture.mode === 'belt') {
     extendPath(gesture.path, toTile(e.clientX, e.clientY));
     updatePlan();
+  } else if (gesture.mode === 'box') {
+    gesture.b = toTile(e.clientX, e.clientY); view.box = { a: gesture.a, b: gesture.b };
   } else if (gesture.mode === 'del') {
     const t = toTile(e.clientX, e.clientY);
     if (!gesture.tiles.some(p => p.x === t.x && p.y === t.y)) { gesture.tiles.push(t); view.del = gesture.tiles; }
@@ -179,9 +201,15 @@ function endPointer(e) {
   ptrs.delete(e.pointerId);
   if (!gesture) return;
   if (gesture.mode === 'pinch') { if (ptrs.size === 0) gesture = null; return; }
-  if (e.type === 'pointercancel') { gesture = null; view.plan = null; view.del = null; return; }
+  if (e.type === 'pointercancel') { gesture = null; view.plan = null; view.del = null; view.box = null; return; }
   const gs = gesture; gesture = null;
-  if (gs.mode === 'tap') onTap(gs.tile);
+  if (gs.mode === 'tap') onTap(gs.tile, gs.pt);
+  else if (gs.mode === 'box') {
+    view.box = null;
+    const b = S.captureBlueprint(w, gs.a.x, gs.a.y, gs.b.x, gs.b.y);
+    if (!b) { toast('Nothing to copy there — drag a box over machines.', 'bad'); sfx.bad(); }
+    else { setBp(b); sfx.place(); $('toasts').replaceChildren(); toast(bpHint()); }
+  }
   else if (gs.mode === 'belt') commitBelt(gs.path);
   else if (gs.mode === 'del') { let n = 0; for (const t of gs.tiles) if (S.remove(w, t.x, t.y)) n++; if (n) { sfx.remove(); if (view.sel && !S.at(w, view.sel.x, view.sel.y)) { view.sel = null; closeSheet(true); } } view.del = null; }
   view.plan = null;
@@ -252,8 +280,30 @@ function commitBelt(path) {
   if (placed) sfx.belt();
   if (why && why !== 'Occupied') { toast(why, 'bad'); sfx.bad(); }
 }
-function onTap(t) {
+function bpHint() {
+  const n = bp.parts.length;
+  return `Blueprint: ${n} machine${n > 1 ? 's' : ''}. ${matchMedia('(pointer: fine)').matches ? 'Click to build it' : 'Tap to preview, tap the same spot to build'}. ⟳ turns it. Tap Paste again for a new copy.`;
+}
+function bpAnchor(t) { return { x: t.x - (bp.w >> 1), y: t.y - (bp.h >> 1) }; }
+function doPaste(a) {
+  const r = S.pasteBlueprint(w, bp, a.x, a.y);
+  if (r.placed) {
+    sfx.place(); S.markAch(w, 'blueprint');
+    view.floaters.push({ x: a.x + bp.w / 2, y: a.y, text: '-$' + fmt(r.cost), age: 0, life: 1.1, color: '#ff9aa6' });
+  }
+  const sk = Object.entries(r.skipped).filter(([k]) => k !== 'Occupied');
+  if (!r.placed) { toast(sk.length ? sk[0][0] : 'Nothing placed — that spot is full.', 'bad'); sfx.bad(); }
+  else if (sk.length) toast(`Built ${r.placed}; skipped ${sk.map(([k, n]) => `${n} (${k.toLowerCase()})`).join(', ')}.`, 'bad');
+}
+function onTap(t, pt) {
   const m = S.at(w, t.x, t.y);
+  if (tool === 'copy') {
+    if (!bp) return;
+    const a = bpAnchor(t);
+    if (pt === 'mouse' || (bpAt && bpAt.x === a.x && bpAt.y === a.y)) { doPaste(a); bpAt = pt === 'mouse' ? null : a; }
+    else bpAt = a;
+    return;
+  }
   if (tool === 'hand' || tool === 'delete') {
     if (tool === 'delete') return;
     if (!m) { view.sel = null; closeSheet(true); return; }
@@ -280,7 +330,9 @@ function onTap(t) {
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
-  if (k === 'r') { if (view.sel) $('btnRotate').click(); else { setRot(rot + (e.shiftKey ? 3 : 1)); sfx.rotate(); } }
+  if (k === 'b') pickTool('copy');
+  else if (k === 'r' && tool === 'copy' && bp) $('btnRotate').click();
+  else if (k === 'r') { if (view.sel) $('btnRotate').click(); else { setRot(rot + (e.shiftKey ? 3 : 1)); sfx.rotate(); } }
   else if (k === 'escape') { if (sheetKind) closeSheet(); else pickTool('hand'); }
   else if (k === 'x' || k === 'delete') pickTool('delete');
   else if (k === 'h' || k === '0') pickTool('hand');
@@ -493,8 +545,9 @@ function openHelp() {
   <p><b>Place:</b> pick a tool, tap a tile. The white arrow shows where a machine outputs. Use <b>⟳ Rotate</b> before placing, or tap a machine with ✋ and rotate it.</p>
   <p><b>Belts:</b> with the Belt tool, drag a line. Belts follow your finger and turn corners. Belts joining from the side merge.</p>
   <p><b>Machines</b> take input from any side except their arrow side, and push output out of the arrow.</p>
+  <p><b>Copy &amp; paste:</b> pick <b>Copy</b>, drag a box over a working setup, then tap where the copy should go (tap the same spot again to build). ⟳ turns it. Recipes and sorter choices come along; missing ore or cash skips those tiles.</p>
   <p><b>Move the map:</b> drag with ✋ (or with a machine tool), pinch to zoom. Mouse: wheel zooms, right-drag pans.</p>
-  <p><b>Keys:</b> 1–9 tools, R rotate, X remove, H hand, Q copy the building under the cursor, T tech, C contracts, P pause, M mute.</p>
+  <p><b>Keys:</b> 1–9 tools, R rotate, X remove, H hand, Q pick the building under the cursor, B copy/paste, T tech, C contracts, P pause, M mute.</p>
   <p><b>Offline:</b> your factory keeps earning at a reduced rate while you're away (based on the last minute of deliveries).</p>`);
 }
 
@@ -624,6 +677,10 @@ function frame(now) {
     const ok = !S.canPlace(w, tool, hover.x, hover.y);
     view.plan = [ok ? { x: hover.x, y: hover.y, t: tool, d: rot } : { x: hover.x, y: hover.y, bad: !S.at(w, hover.x, hover.y) }].filter(p => p.t || p.bad);
   } else if (!gesture) view.plan = null;
+  if (tool === 'copy' && bp) {
+    const a = gesture && gesture.pt === 'mouse' ? null : (hover && !bpAt ? bpAnchor(hover) : bpAt);
+    view.bpGhost = a ? { ...S.planBlueprint(w, bp, a.x, a.y), a, w: bp.w, h: bp.h, armed: !!bpAt } : null;
+  } else view.bpGhost = null;
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   render(g, W, H, w, cam, view);
   if (now - lastTopUpdate > 250) {

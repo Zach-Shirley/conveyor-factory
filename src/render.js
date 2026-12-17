@@ -1,6 +1,7 @@
 // Canvas renderer. World units are tiles; camera = {x, y, z} with z = pixels per tile.
 import { ITEMS, MACHINES, RECIPES, MAP_W, MAP_H } from './data.js';
 import { DX, DY, unlockedBounds, oreAt, HUB_R } from './sim.js';
+import { fmt as fmtShort } from './fmt.js';
 
 const ORE_GROUND = {
   ore_iron: ['#3c434d', '#9aa3ad'], ore_copper: ['#4a3426', '#e0864a'], stone: ['#45413a', '#b8ad98'],
@@ -62,23 +63,50 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
   g.translate(x + z / 2, y + z / 2);
   if (t === 'belt') {
     g.rotate(d * Math.PI / 2);
-    g.fillStyle = '#2a2e36'; g.fillRect(-z / 2, -z * 0.4, z, z * 0.8);
-    g.strokeStyle = '#596170'; g.lineWidth = Math.max(1, z * 0.06);
+    // bed
+    g.fillStyle = '#23262e'; g.fillRect(-z / 2, -z * 0.4, z, z * 0.8);
+    g.fillStyle = '#2c3039'; g.fillRect(-z / 2, -z * 0.3, z, z * 0.6);
+    // moving slats
     const off = ((opts.phase || 0) % 1) * z / 2;
+    g.fillStyle = '#353a45';
+    for (let k = -1; k < 2; k++) { const cx = -z / 2 + off + k * z / 2; g.fillRect(cx, -z * 0.3, Math.max(1, z * 0.05), z * 0.6); }
+    // chevrons
+    g.strokeStyle = '#6d7686'; g.lineWidth = Math.max(1, z * 0.06); g.lineCap = 'round'; g.lineJoin = 'round';
     for (let k = -1; k < 2; k++) {
-      const cx = -z / 2 + off + k * z / 2 + z * 0.15;
-      g.beginPath(); g.moveTo(cx - z * 0.1, -z * 0.22); g.lineTo(cx + z * 0.08, 0); g.lineTo(cx - z * 0.1, z * 0.22); g.stroke();
+      const cx = -z / 2 + off + k * z / 2 + z * 0.2;
+      if (cx < -z * 0.42 || cx > z * 0.5) continue;
+      g.beginPath(); g.moveTo(cx - z * 0.09, -z * 0.16); g.lineTo(cx + z * 0.05, 0); g.lineTo(cx - z * 0.09, z * 0.16); g.stroke();
     }
-    g.fillStyle = '#14161b'; g.fillRect(-z / 2, -z * 0.45, z, z * 0.07); g.fillRect(-z / 2, z * 0.38, z, z * 0.07);
+    // rails with a lit top edge
+    g.fillStyle = '#121419'; g.fillRect(-z / 2, -z * 0.47, z, z * 0.1); g.fillRect(-z / 2, z * 0.37, z, z * 0.1);
+    g.fillStyle = 'rgba(190,200,220,0.22)'; g.fillRect(-z / 2, -z * 0.47, z, Math.max(1, z * 0.025)); g.fillRect(-z / 2, z * 0.37, z, Math.max(1, z * 0.025));
     g.restore(); return;
   }
   const s = z - pad * 2;
-  g.fillStyle = 'rgba(0,0,0,0.35)';
-  g.beginPath(); roundRect(g, -s / 2 + z * 0.04, -s / 2 + z * 0.06, s, s, z * 0.16); g.fill();
-  g.fillStyle = M.color;
+  const on = !!opts.on, tm = opts.time || 0;
+  // output port: a dark slot on the arrow side
+  g.save(); g.rotate(d * Math.PI / 2);
+  g.fillStyle = '#121419'; g.fillRect(s / 2 - z * 0.04, -z * 0.2, z * 0.1, z * 0.4);
+  g.restore();
+  // drop shadow, body, bevel
+  g.fillStyle = 'rgba(0,0,0,0.4)';
+  g.beginPath(); roundRect(g, -s / 2 + z * 0.04, -s / 2 + z * 0.07, s, s, z * 0.16); g.fill();
+  const gr = g.createLinearGradient(0, -s / 2, 0, s / 2);
+  gr.addColorStop(0, shade(M.color, 0.18)); gr.addColorStop(1, shade(M.color, -0.28));
+  g.fillStyle = gr;
   g.beginPath(); roundRect(g, -s / 2, -s / 2, s, s, z * 0.16); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.12)';
-  g.beginPath(); roundRect(g, -s / 2, -s / 2, s, s * 0.45, z * 0.16); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = Math.max(1, z * 0.04); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = Math.max(1, z * 0.025);
+  g.beginPath(); roundRect(g, -s / 2 + z * 0.05, -s / 2 + z * 0.05, s - z * 0.1, s - z * 0.1, z * 0.12); g.stroke();
+  // inner panel
+  g.fillStyle = 'rgba(0,0,0,0.16)';
+  g.beginPath(); roundRect(g, -s * 0.3, -s * 0.3, s * 0.6, s * 0.6, z * 0.1); g.fill();
+  if (on && (t === 'smelter' || t === 'forge')) {
+    const fl = 0.55 + 0.3 * Math.sin(tm * 9 + x * 0.7) + 0.15 * Math.sin(tm * 23);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.42);
+    rg.addColorStop(0, `rgba(255,210,110,${0.75 * fl})`); rg.addColorStop(1, 'rgba(255,120,40,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(0, 0, s * 0.42, 0, 7); g.fill();
+  }
   // output arrow
   g.save(); g.rotate(d * Math.PI / 2);
   g.fillStyle = 'rgba(255,255,255,0.9)';
@@ -95,15 +123,42 @@ export function drawMachine(g, t, x, y, z, d, opts = {}) {
   g.lineWidth = Math.max(1, z * 0.07);
   const q = z * 0.2;
   switch (t) {
-    case 'extractor': g.beginPath(); g.moveTo(-q, -q); g.lineTo(q, -q); g.lineTo(0, q * 1.3); g.closePath(); g.fill(); break;
+    case 'extractor': {
+      g.save(); g.rotate(on ? tm * 5 : 0);
+      for (let k = 0; k < 3; k++) { g.rotate(Math.PI * 2 / 3); g.beginPath(); g.moveTo(0, 0); g.lineTo(q * 1.1, -q * 0.35); g.lineTo(q * 1.1, q * 0.35); g.closePath(); g.fill(); }
+      g.restore(); g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.arc(0, 0, q * 0.25, 0, 7); g.fill();
+      break;
+    }
     case 'smelter': g.beginPath(); g.moveTo(0, -q * 1.2); g.quadraticCurveTo(q * 1.2, 0, 0, q * 1.1); g.quadraticCurveTo(-q * 1.2, 0, 0, -q * 1.2); g.fill(); break;
-    case 'assembler': g.beginPath(); g.arc(0, 0, q, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, q * 0.35, 0, 7); g.fill(); break;
+    case 'assembler': {
+      g.save(); g.rotate(on ? tm * 2.5 : 0);
+      g.beginPath();
+      for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; const rr = k % 2 ? q * 0.85 : q * 1.15; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      g.closePath(); g.fill();
+      g.fillStyle = shade(M.color, -0.1); g.beginPath(); g.arc(0, 0, q * 0.4, 0, 7); g.fill();
+      g.restore(); break;
+    }
     case 'splitter': case 'sorter': g.beginPath(); g.arc(0, 0, q * 0.5, 0, 7); g.fill(); break;
     case 'forge': g.fillRect(-q, -q * 0.3, q * 2, q * 0.9); g.fillRect(-q * 0.4, -q, q * 0.8, q * 0.7); break;
     case 'bridge': g.beginPath(); g.arc(0, q * 0.6, q, Math.PI, 0); g.stroke(); break;
-    case 'fabricator': for (let k = 0; k < 4; k++) { g.save(); g.rotate(k * Math.PI / 2); g.fillRect(-q * 0.2, -q * 1.1, q * 0.4, q * 0.8); g.restore(); } break;
+    case 'fabricator': { const sw = on ? Math.sin(tm * 3) * 0.5 : 0; for (let k = 0; k < 4; k++) { g.save(); g.rotate(k * Math.PI / 2 + sw); g.fillRect(-q * 0.2, -q * 1.1, q * 0.4, q * 0.8); g.restore(); } break; }
+  }
+  if (opts.lamp) {
+    g.fillStyle = on ? '#5dff9a' : 'rgba(255,255,255,0.18)';
+    g.beginPath(); g.arc(-s / 2 + z * 0.16, s / 2 - z * 0.16, z * 0.055, 0, 7); g.fill();
+    if (on) { g.fillStyle = 'rgba(93,255,154,0.25)'; g.beginPath(); g.arc(-s / 2 + z * 0.16, s / 2 - z * 0.16, z * 0.11, 0, 7); g.fill(); }
   }
   g.restore();
+}
+
+// Lighten (amt > 0) or darken a #rrggbb colour.
+const shadeCache = new Map();
+function shade(hex, amt) {
+  const key = hex + amt; let c = shadeCache.get(key); if (c) return c;
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.round(amt >= 0 ? v + (255 - v) * amt : v * (1 + amt));
+  c = `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  shadeCache.set(key, c); return c;
 }
 
 function tri(g, x, r) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x - r, -r); g.lineTo(x - r, r); g.closePath(); g.fill(); }
@@ -178,7 +233,8 @@ export function render(g, W, H, w, cam, view) {
       if (m.curve >= 0) drawCurve(g, X, Y, z, m.curve, m.d, phase);
       else drawMachine(g, 'belt', X, Y, z, m.d, { phase });
     } else {
-      drawMachine(g, m.t, X, Y, z, m.d);
+      const on = m.t === 'extractor' ? m.out.length < 2 && (m.warnT === undefined || now - m.warnT > 0.6) : !!m.busy;
+      drawMachine(g, m.t, X, Y, z, m.d, { on, time: now, lamp: m.t !== 'splitter' && m.t !== 'sorter' && m.t !== 'bridge' });
       // status
       if (m.inb) {
         if (m.r) {
@@ -217,7 +273,9 @@ export function render(g, W, H, w, cam, view) {
         px = 0.5 + DX[m.d] * (o.p - 0.5); py = 0.5 + DY[m.d] * (o.p - 0.5);
       }
       const spr = itemSprite(o.i, ip);
-      g.drawImage(spr, X + px * z - spr.width / 2, Y + py * z - spr.height / 2);
+      const ix = X + px * z, iy = Y + py * z;
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(ix + z * 0.03, iy + z * 0.14, z * 0.16, z * 0.07, 0, 0, 7); g.fill();
+      g.drawImage(spr, ix - spr.width / 2, iy - spr.height / 2);
     }
   }
   // bridge flights: draw a faint arc
@@ -248,6 +306,30 @@ export function render(g, W, H, w, cam, view) {
     g.fillStyle = 'rgba(255,50,70,0.35)';
     for (const p of view.del) g.fillRect(sx(p.x), sy(p.y), z, z);
   }
+  if (view.box) {
+    const ax = Math.min(view.box.a.x, view.box.b.x), ay = Math.min(view.box.a.y, view.box.b.y);
+    const bw = Math.abs(view.box.a.x - view.box.b.x) + 1, bh = Math.abs(view.box.a.y - view.box.b.y) + 1;
+    g.fillStyle = 'rgba(255,224,138,0.12)'; g.fillRect(sx(ax), sy(ay), bw * z, bh * z);
+    g.strokeStyle = '#ffe08a'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(sx(ax) + 1, sy(ay) + 1, bw * z - 2, bh * z - 2); g.setLineDash([]);
+  }
+  if (view.bpGhost) {
+    const bg = view.bpGhost;
+    for (const p of bg.parts) {
+      const X = sx(p.x), Y = sy(p.y);
+      g.globalAlpha = p.why ? 0.35 : 0.6;
+      drawMachine(g, p.t, X, Y, z, p.d, { phase: 0 });
+      g.globalAlpha = 1;
+      if (p.why) { g.fillStyle = p.why === 'Occupied' ? 'rgba(255,170,60,0.28)' : 'rgba(255,60,80,0.38)'; g.fillRect(X, Y, z, z); }
+    }
+    const pulse = bg.armed ? 0.6 + 0.4 * Math.sin(performance.now() / 180) : 1;
+    g.strokeStyle = bg.armed ? `rgba(93,255,154,${pulse})` : 'rgba(255,224,138,0.9)'; g.lineWidth = 2; g.setLineDash([6, 4]);
+    g.strokeRect(sx(bg.a.x) + 1, sy(bg.a.y) + 1, bg.w * z - 2, bg.h * z - 2); g.setLineDash([]);
+    const label = `${bg.ok}/${bg.parts.length} · $${fmtShort(bg.cost)}${bg.armed ? ' · tap again to build' : ''}`;
+    g.font = `700 ${Math.round(Math.max(12, Math.min(16, z * 0.36)))}px system-ui`; g.textAlign = 'left'; g.textBaseline = 'bottom';
+    const tw = g.measureText(label).width, lx = sx(bg.a.x), ly = sy(bg.a.y) - 4;
+    g.fillStyle = 'rgba(12,13,17,0.85)'; g.fillRect(lx - 2, ly - 20, tw + 10, 20);
+    g.fillStyle = bg.ok ? '#ffe08a' : '#ff8a96'; g.fillText(label, lx + 3, ly - 3);
+  }
   if (view.sel) {
     g.strokeStyle = '#fff'; g.lineWidth = 2;
     g.strokeRect(sx(view.sel.x) + 1, sy(view.sel.y) + 1, z - 2, z - 2);
@@ -265,17 +347,28 @@ export function render(g, W, H, w, cam, view) {
 }
 
 function drawCurve(g, X, Y, z, from, to, phase) {
-  // a belt turning: items come in moving `from` direction and leave moving `to`.
+  // A belt turning: items enter moving `from` and leave moving `to`. Drawn as a quarter ring
+  // around the tile corner between the entry and exit edges.
+  const DXs = [1, 0, -1, 0], DYs = [0, 1, 0, -1];
+  const cx = X + z / 2, cy = Y + z / 2;
+  const px = cx + (-DXs[from] + DXs[to]) * z / 2, py = cy + (-DYs[from] + DYs[to]) * z / 2;
+  const aIn = Math.atan2(cy - DYs[from] * z / 2 - py, cx - DXs[from] * z / 2 - px);
+  let aOut = Math.atan2(cy + DYs[to] * z / 2 - py, cx + DXs[to] * z / 2 - px);
+  let da = aOut - aIn; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
   g.save();
-  g.translate(X + z / 2, Y + z / 2);
-  g.fillStyle = '#2a2e36';
-  // entry half
-  g.save(); g.rotate(from * Math.PI / 2); g.fillRect(-z / 2, -z * 0.4, z / 2 + z * 0.4, z * 0.8); g.restore();
-  g.save(); g.rotate(to * Math.PI / 2); g.fillRect(-z * 0.4, -z * 0.4, z * 0.9, z * 0.8);
-  g.strokeStyle = '#596170'; g.lineWidth = Math.max(1, z * 0.06);
-  const off = ((phase % 1)) * z / 4;
-  const cx = z * 0.05 + off;
-  g.beginPath(); g.moveTo(cx - z * 0.1, -z * 0.2); g.lineTo(cx + z * 0.08, 0); g.lineTo(cx - z * 0.1, z * 0.2); g.stroke();
-  g.restore();
+  g.beginPath(); g.rect(X, Y, z, z); g.clip();
+  const ring = (r0, r1, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(px, py, r1, 0, Math.PI * 2); g.arc(px, py, r0, 0, Math.PI * 2, true); g.fill(); };
+  ring(z * 0.1, z * 0.9, '#23262e');
+  ring(z * 0.2, z * 0.8, '#2c3039');
+  // slats moving round the bend
+  g.strokeStyle = '#353a45'; g.lineWidth = Math.max(1, z * 0.05);
+  const off = (phase % 1) * 2;
+  for (let k = -1; k < 3; k++) {
+    const t = (k + off) / 2; if (t < 0 || t > 1) continue;
+    const a = aIn + da * t;
+    g.beginPath(); g.moveTo(px + Math.cos(a) * z * 0.2, py + Math.sin(a) * z * 0.2); g.lineTo(px + Math.cos(a) * z * 0.8, py + Math.sin(a) * z * 0.8); g.stroke();
+  }
+  ring(z * 0.03, z * 0.13, '#121419');
+  ring(z * 0.87, z * 0.97, '#121419');
   g.restore();
 }

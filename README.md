@@ -8,7 +8,8 @@ Play: https://zach-shirley.github.io/conveyor-factory/
 - Tap a tool, tap a tile to place. ⟳ Rotate sets the output arrow.
 - Belt tool: drag to draw a line; it follows your finger round corners.
 - Hand: tap a machine to inspect it, pick a recipe, rotate or remove it. Drag to move the map; pinch to zoom.
-- Desktop: wheel zoom, right-drag pan, keys 1–9 tools, R rotate, X remove, Q copy, T tech, C contracts, P pause, M mute.
+- Desktop: wheel zoom, right-drag pan, keys 1–9 tools, R rotate, X remove, Q pick the building under the cursor, B copy/paste, T tech, C contracts, P pause, M mute.
+- Copy & paste: pick Copy, drag a box over machines, then tap where the copy goes (tap the same spot again to build; mouse builds on click). Rotate turns the blueprint. Recipes and sorter choices come along.
 
 ## Development
 Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc. `node tools/bot.mjs [minutes] [seed] [actionScale]` is a real-layout player: it places extractors, machines and routed belts in the actual engine and reports when each contract finishes.

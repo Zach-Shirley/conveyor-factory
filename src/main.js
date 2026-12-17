@@ -478,7 +478,8 @@ function machineStatus(m) {
   const parts = Object.entries(r.in).map(([i, n]) => `${ITEMS[i].name} ${m.inb[i] || 0}/${n}`).join(', ');
   const per = 60 / (r.time / w.fx.mach) * r.out;
   let st = m.busy ? 'Working' : m.out.length ? '<span style="color:#ff7a88">Output blocked</span>' : 'Waiting for parts';
-  return `${st}. Makes <b>${fmt(per, 1)} ${ITEMS[m.r].name}/min</b> at full feed. Has: ${parts}.`;
+  const pass = m.pass && m.pass.length ? ` Passing on: ${[...new Set(m.pass)].map(i => ITEMS[i].name).join(', ')}.` : '';
+  return `${st}. Makes <b>${fmt(per, 1)} ${ITEMS[m.r].name}/min</b> at full feed. Has: ${parts}.${pass}`;
 }
 
 function openInspect(x, y) {
@@ -545,7 +546,7 @@ function openHelp() {
   <p><b>Goal:</b> deliver items to the red Hub. Everything sells; contracts pay big and unlock tech tiers and more land.</p>
   <p><b>Place:</b> pick a tool, tap a tile. The white arrow shows where a machine outputs. Use <b>⟳ Rotate</b> before placing, or tap a machine with ✋ and rotate it.</p>
   <p><b>Belts:</b> with the Belt tool, drag a line. Belts follow your finger and turn corners. Belts joining from the side merge.</p>
-  <p><b>Machines</b> take input from any side except their arrow side, and push output out of the arrow.</p>
+  <p><b>Machines</b> take input from any side except their arrow side, and push output out of the arrow. Parts a machine can't use (or already has plenty of) pass straight through to its arrow side, so one belt can carry mixed parts and you can line machines up along it.</p>
   <p><b>Copy &amp; paste:</b> pick <b>Copy</b>, drag a box over a working setup, then tap where the copy should go (tap the same spot again to build). ⟳ turns it. Recipes and sorter choices come along; missing ore or cash skips those tiles.</p>
   <p><b>Move the map:</b> drag with ✋ (or with a machine tool), pinch to zoom. Mouse: wheel zooms, right-drag pans.</p>
   <p><b>Keys:</b> 1–9 tools, R rotate, X remove, H hand, Q pick the building under the cursor, B copy/paste, T tech, C contracts, P pause, M mute.</p>

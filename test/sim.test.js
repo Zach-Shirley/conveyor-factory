@@ -142,3 +142,37 @@ test('late game: an old save past Constellation gets tier 8 and the quantum chip
   assert.ok(S.recipeOpen(w, 'station'));
   assert.equal(S.recipesFor(w, 'fabricator').includes('station'), true);
 });
+
+test('a machine passes parts it cannot use through, so mixed belts never jam', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tech.assembler = 1;
+  const w = S.makeWorld(s);
+  const o = findOre(w, 'ore_iron');
+  assert.equal(S.place(w, 'extractor', o.x, o.y, 0), '');
+  S.place(w, 'belt', o.x + 1, o.y, 0);
+  assert.equal(S.place(w, 'assembler', o.x + 2, o.y, 0), '');
+  S.setRecipe(w, S.at(w, o.x + 2, o.y), 'gear'); // wants plates; gets ore
+  beltTo(w, o.x + 3, o.y, C, o.y < C ? C - 1 : C + 1);
+  for (let i = 0; i < 60 * 60; i++) S.step(w, 1 / 60);
+  assert.ok((s.stats.byItem.ore_iron || 0) > 10, 'ore passed through: ' + JSON.stringify(s.stats.byItem));
+  // save keeps items waiting to pass
+  const w2 = S.makeWorld(S.migrate(JSON.parse(S.serialize(w))));
+  assert.ok(S.at(w2, o.x + 2, o.y));
+});
+
+test('mixed belt: a full slot only passes when it blocks a needed part', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tech.assembler = 1; s.tier = 3;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  let x = b.x0 + 1, y = b.y0 + 1;
+  while (S.at(w, x, y) || S.at(w, x + 1, y) || S.at(w, x + 2, y)) x++;
+  S.place(w, 'belt', x, y, 0); S.place(w, 'assembler', x + 1, y, 0); S.place(w, 'belt', x + 2, y, 0);
+  const A = S.at(w, x + 1, y); S.setRecipe(w, A, 'circuit');
+  A.inb = { plate_iron: 2 };                 // plate slot full, no wire
+  const belt = S.at(w, x, y);
+  belt.items = [{ i: 'plate_iron', p: 0.9 }]; // only plates behind: wait
+  for (let i = 0; i < 30; i++) S.step(w, 1 / 60);
+  assert.equal(belt.items.length, 1, 'plate waits on a plate-only belt');
+  belt.items.push({ i: 'wire', p: 0.4 });  // wire stuck behind the plate: pass the plate
+  for (let i = 0; i < 120; i++) S.step(w, 1 / 60);
+  assert.ok((A.inb.wire || 0) >= 1, 'wire got in: ' + JSON.stringify(A.inb));
+});

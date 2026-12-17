@@ -97,13 +97,20 @@ const hubGoal = (x, y, d) => {
   if (m.t === 'hub') return true;
   return m.t === 'belt' && hubNet.has(key(x, y)) && d !== ((m.d + 2) & 3);
 };
+// Into machine M directly, or merged onto any belt already feeding M (mixed belts are fine:
+// a machine passes parts it can't take through to its output, so they never jam).
 function intoGoal(M, item) {
-  const set = feed.get(key(M.x, M.y)).get(item);
+  const fm = feed.get(key(M.x, M.y));
+  const mixed = process.env.NOMIX ? null : fm;
   return (x, y, d) => {
     const m = S.at(w, x, y);
     if (!m) return false;
     if (m === M) return d !== ((M.d + 2) & 3);
-    return m.t === 'belt' && set.has(key(x, y)) && d !== ((m.d + 2) & 3);
+    if (m.t !== 'belt' || d === ((m.d + 2) & 3)) return false;
+    const k = key(x, y);
+    if (fm.get(item).has(k)) return true;
+    if (mixed) for (const set of mixed.values()) if (set.has(k)) return true;
+    return false;
   };
 }
 

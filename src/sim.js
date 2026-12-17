@@ -84,7 +84,7 @@ function mk(t, x, y, d) {
   if (t === 'belt') m.items = [];
   else if (t === 'splitter' || t === 'sorter') { m.buf = []; m.rr = 0; if (t === 'sorter') m.f = null; }
   else if (t === 'bridge') { m.buf = []; m.fly = []; }
-  else if (t !== 'extractor') { m.inb = {}; m.r = null; m.busy = false; }
+  else if (t !== 'extractor') { m.inb = {}; m.r = null; m.busy = false; m.pass = []; }
   return m;
 }
 
@@ -106,7 +106,7 @@ export function serialize(w) {
     if (m.inb) { ex.r = m.r; if (Object.keys(m.inb).length) ex.inb = m.inb; if (m.busy) ex.busy = 1; }
     if (m.t === 'sorter') ex.f = m.f;
     if (m.items && m.items.length) ex.items = m.items.map(o => [o.i, +o.p.toFixed(3)]);
-    if (m.out.length) ex.out = m.out;
+    if (m.out.length || (m.pass && m.pass.length)) ex.out = m.out.concat(m.pass || []);
     if (m.buf && m.buf.length) ex.buf = m.buf;
     if (m.fly && m.fly.length) ex.buf = (ex.buf || []).concat(m.fly.map(f => f.i));
     if (m.prog) ex.prog = +m.prog.toFixed(3);
@@ -312,23 +312,38 @@ function beltAccept(b, item, dir) {
   return true;
 }
 
+// Parts a machine can't use (not in its recipe) pass straight through to its output. A part
+// whose slot is full waits, as usual, unless it is blocking a part the machine still needs
+// further back on the same belt: then it passes too, so a mixed belt never jams.
+const PASS_CAP = 2;
+function passThrough(m, item) {
+  if (m.pass.length >= PASS_CAP) return false;
+  m.pass.push(item);
+  return true;
+}
+function blocksNeeded(w, m, rec, dir) {
+  const b = at(w, m.x - DX[dir], m.y - DY[dir]);
+  if (!b || b.t !== 'belt') return false;
+  for (const o of b.items) { const n = rec.in[o.i]; if (n && (m.inb[o.i] || 0) < n * 2) return true; }
+  return false;
+}
 function machineAccept(w, m, item, dir) {
   if (dir === ((m.d + 2) & 3)) return false; // not through its output face
   let r = m.r;
   if (m.t === 'smelter') {
     const want = smelterRecipeFor(item);
-    if (!want || !recipeOpen(w, want)) { warn(w, m, 2); return false; }
+    if (!want || !recipeOpen(w, want)) return passThrough(m, item);
     if (r !== want) {
-      if (m.busy || m.out.length || Object.keys(m.inb).some(k => m.inb[k] > 0)) { warn(w, m, 2); return false; }
+      if (m.busy || m.out.length || Object.keys(m.inb).some(k => m.inb[k] > 0)) return false;
       m.r = r = want; m.inb = {};
     }
   }
-  if (!r) { warn(w, m, 1); return false; }
+  if (!r) { warn(w, m, 1); return passThrough(m, item); }
   const rec = RECIPES[r];
   const need = rec.in[item];
-  if (!need) { warn(w, m, 2); return false; }
+  if (!need) return passThrough(m, item);
   const have = m.inb[item] || 0;
-  if (have >= need * 2) return false;
+  if (have >= need * 2) return blocksNeeded(w, m, rec, dir) && passThrough(m, item);
   m.inb[item] = have + 1;
   return true;
 }
@@ -497,6 +512,7 @@ function stepBelt(w, b, adv) {
 
 function pushOut(w, m) {
   if (m.out.length && give(w, m.x + DX[m.d], m.y + DY[m.d], m.out[0], m.d)) m.out.shift();
+  else if (m.pass && m.pass.length && give(w, m.x + DX[m.d], m.y + DY[m.d], m.pass[0], m.d)) m.pass.shift();
 }
 
 function stepMachine(w, m, adv) {

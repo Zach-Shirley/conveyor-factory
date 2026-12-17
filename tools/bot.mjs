@@ -109,7 +109,8 @@ function intoGoal(M, item) {
 
 // ---------- building ----------
 let placedNow = [], oreShort = null, scrapped = 0;
-const built = [], failsBy = {};   // {item, income, ores, tiles}
+const built = [], failsBy = {};
+let failRow = 0, rebuilds = 0;   // {item, income, ores, tiles}
 function placeOrFail(t, x, y, d) {
   const r = S.place(w, t, x, y, d);
   if (r) throw new Error(r);
@@ -139,7 +140,9 @@ function buildProducer(item, goal, net, anchor) {
     for (const o of oreTiles(item, anchor).slice(0, 25)) {
       for (const d of dirsToward(o, anchor)) {
         const f = { x: o.x + S.DX[d], y: o.y + S.DY[d] };
+        w.grid[key(o.x, o.y)] = { t: 'tmp' };
         const path = route(f, d, goal);
+        w.grid[key(o.x, o.y)] = null;
         if (!path) continue;
         placeOrFail('extractor', o.x, o.y, d);
         layBelts(path, net);
@@ -210,9 +213,9 @@ function buildSmelter(item, goal, net, anchor) {
         const f = { x: sx + S.DX[d2], y: sy + S.DY[d2] };
         if (f.x === o.x && f.y === o.y) continue;
         // pretend the smelter tile is taken while routing
-        w.grid[key(sx, sy)] = { t: 'tmp' };
+        w.grid[key(sx, sy)] = { t: 'tmp' }; w.grid[key(o.x, o.y)] = { t: 'tmp' };
         const path = route(f, d2, goal);
-        w.grid[key(sx, sy)] = null;
+        w.grid[key(sx, sy)] = null; w.grid[key(o.x, o.y)] = null;
         if (!path) continue;
         placeOrFail('extractor', o.x, o.y, d);
         placeOrFail('smelter', sx, sy, d2);
@@ -303,6 +306,15 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
   try { ok = buildProducer(item, hubGoal, hubNet, { x: C, y: C }); } catch (e) { ok = false; if (process.env.DBG) console.log('fail', item, e.message, placedNow.length); }
   if (!ok && process.env.DBG) console.log('fail?', item, mmss(s.time), placedNow.length);
   if (!ok) failsBy[item] = (failsBy[item] || 0) + 1;
+  failRow = ok ? 0 : failRow + 1;
+  if (!ok && failRow >= 6 && !isIncome) {
+    // Cramped: tear the whole factory down (full refund) and lay it out again on today's land.
+    for (const m of w.list.slice()) S.remove(w, m.x, m.y);
+    hubNet.clear(); feed.clear(); built.length = 0; for (const k in failsBy) delete failsBy[k];
+    busy += 0.3 * ACT * 60 + T_THINK * 3; failRow = 0; rebuilds++;
+    if (process.env.DBG) console.log('rebuild at', mmss(s.time));
+    continue;
+  }
   if (ok) { modules++; built.push({ item, income: isIncome, ores: oresOf(item), tiles: placedNow.slice() }); }
   else if (oreShort && !isIncome) {
     // Out of free ore for a contract: scrap the least valuable income module using that ore
@@ -320,7 +332,7 @@ function mmss(t) { return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).pa
 console.log(log.join('\n'));
 console.log(minuteLog.filter((_, i) => i % 5 === 4 || i < 5).join('\n'));
 const R = S.rates(w, 30);
-console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} scrapped ${scrapped} tech ${Object.keys(s.tech).join(',')}`);
+console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} scrapped ${scrapped} rebuilds ${rebuilds} tech ${Object.keys(s.tech).join(',')}`);
 console.log('made', JSON.stringify(s.stats.made));
 if (process.env.MAP) {
   const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };

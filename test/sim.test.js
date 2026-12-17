@@ -176,3 +176,20 @@ test('mixed belt: a full slot only passes when it blocks a needed part', () => {
   for (let i = 0; i < 120; i++) S.step(w, 1 / 60);
   assert.ok((A.inb.wire || 0) >= 1, 'wire got in: ' + JSON.stringify(A.inb));
 });
+
+test('mixed belt: a full slot passes when a needed part is a few tiles back', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tech.assembler = 1; s.tier = 3;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  let x = b.x0 + 1, y = b.y0 + 1;
+  while ([0, 1, 2, 3, 4].some(k => S.at(w, x + k, y))) x++;
+  for (let k = 0; k < 3; k++) S.place(w, 'belt', x + k, y, 0);
+  S.place(w, 'assembler', x + 3, y, 0); S.place(w, 'belt', x + 4, y, 0);
+  const A = S.at(w, x + 3, y); S.setRecipe(w, A, 'circuit');
+  A.inb = { plate_iron: 2 };
+  // plates fill the tile next to the machine; wire sits two tiles back
+  S.at(w, x + 2, y).items = [0.9, 0.65, 0.4, 0.15].map(p => ({ i: 'plate_iron', p }));
+  S.at(w, x, y).items = [{ i: 'wire', p: 0.9 }];
+  for (let i = 0; i < 600; i++) S.step(w, 1 / 60);
+  assert.ok((A.inb.wire || 0) >= 1, 'wire got in: ' + JSON.stringify(A.inb));
+});

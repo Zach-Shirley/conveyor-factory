@@ -200,12 +200,45 @@ function buildProducer(item, goal, net, anchor) {
         const need = r.in[i] / r.time * fx.mach;                       // per sec at full speed
         const prod = RECIPES[i] ? RECIPES[i].out / RECIPES[i].time * fx.mach : 0.5 * fx.ext;
         const k = Math.max(1, Math.ceil(need / prod - 0.2));
-        for (let j = 0; j < k; j++) if (!buildProducer(i, intoGoal(M, i), fm.get(i), { x: c.x, y: c.y })) { if (j === 0) throw new Error('no feed'); break; }
+        let j = 0;
+        while (j < k && redirect(i, intoGoal(M, i), fm.get(i))) j++;
+        for (; j < k; j++) if (!buildProducer(i, intoGoal(M, i), fm.get(i), { x: c.x, y: c.y })) { if (j === 0) throw new Error('no feed'); break; }
       }
       return true;
     }
   }
   if (process.env.DBG) console.log('  no site', item, 'cands', cands.length, 'anchor', anchor.x, anchor.y);
+  return false;
+}
+// Reuse a line already shipping `item` to the hub, the way a person would: cut the belt just in
+// front of its top machine and route that machine's output into `goal` instead.
+let redirUndo = [], redirects = 0;
+function redirect(item, goal, net) {
+  if (process.env.NOREDIR || !RECIPES[item]) return false;
+  if (contractAt(s.ci).needs[item]) return false;            // still shipping it for the contract
+  for (let bi = built.length - 1; bi >= 0; bi--) {
+    const mod = built[bi];
+    if (mod.item !== item || mod.redirected || !mod.head) continue;
+    const head = S.at(w, mod.head.x, mod.head.y);
+    if (!head || head.r !== item) continue;
+    const fx = head.x + S.DX[head.d], fy = head.y + S.DY[head.d];
+    const b = S.at(w, fx, fy);
+    if (!b || b.t !== 'belt' || !hubNet.has(key(fx, fy))) continue;
+    let shared = false;
+    for (let d = 0; d < 4; d++) {
+      const n = S.at(w, fx - S.DX[d], fy - S.DY[d]);
+      if (n && n !== head && (n.d === d || n.t === 'splitter')) shared = true;
+    }
+    if (shared) continue;
+    const bd = b.d;
+    S.remove(w, fx, fy); hubNet.delete(key(fx, fy));
+    const path = route({ x: fx, y: fy }, head.d, goal);
+    if (!path) { S.place(w, 'belt', fx, fy, bd); hubNet.add(key(fx, fy)); continue; }
+    layBelts(path, net);
+    mod.redirected = true; redirUndo.push({ x: fx, y: fy, d: bd, mod });
+    busy += T_THINK;
+    return true;
+  }
   return false;
 }
 // Smelter right in front of an extractor (direct insertion), then route the plates out.
@@ -282,6 +315,13 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
   S.step(w, 0.25);
   if (s.ci !== lastCi) { log.push(`#${s.ci} done at ${mmss(s.time)} (cash $${s.cash.toFixed(0)}, ${w.list.length} buildings)`); lastCi = s.ci; }
   if (Math.floor(s.time) % 60 === 0 && Math.abs(s.time % 60) < 0.25) { const r = S.rates(w, 30); minuteLog.push(`${mmss(s.time)} $${r.cash.toFixed(1)}/s ${(r.n * 60).toFixed(0)}/min ext ${w.counts.extractor || 0} bld ${w.list.length}`); }
+  if (process.env.DUMP && Math.abs(s.time - process.env.DUMP * 60) < 0.13) {
+    for (const m of w.list) if (m.inb && m.t !== 'smelter') {
+      const fr = S.at(w, m.x + S.DX[m.d], m.y + S.DY[m.d]);
+      const behind = [0, 1, 2, 3].map(d => { const b = S.at(w, m.x - S.DX[d], m.y - S.DY[d]); return b && b.t === 'belt' && b.d === d ? b.items.map(o => o.i).join('+') || '-' : null; }).filter(x => x !== null);
+      console.log('DUMP', m.t, m.x, m.y, 'r', m.r, 'busy', m.busy, 'inb', JSON.stringify(m.inb), 'out', m.out.join(','), 'pass', (m.pass || []).join(','), 'front', fr ? fr.t + (fr.items ? '[' + fr.items.length + ']' : '') : 'none', 'in', behind.join(' | '));
+    }
+  }
   if (busy > 0) { busy -= 0.25; continue; }
   w.events.length = 0;
   // 1) unlock tech the contract needs, or upgrades worth it
@@ -307,7 +347,7 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
   if (!item) continue;
   if (s.cash < estCost(item)) continue;
   busy += T_THINK;
-  placedNow = []; oreShort = null;
+  placedNow = []; oreShort = null; redirUndo = [];
   const isIncome = item !== target;
   let ok = false;
   try { ok = buildProducer(item, hubGoal, hubNet, { x: C, y: C }); } catch (e) { ok = false; if (process.env.DBG) console.log('fail', item, e.message, placedNow.length); }
@@ -322,7 +362,12 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
     if (process.env.DBG) console.log('rebuild at', mmss(s.time));
     continue;
   }
-  if (ok) { modules++; built.push({ item, income: isIncome, ores: oresOf(item), tiles: placedNow.slice() }); }
+  if (ok) {
+    for (const u of redirUndo) { const i = built.indexOf(u.mod); if (i >= 0) built.splice(i, 1); redirects++; }
+    // the module's top machine: makes `item` and ships into the hub network
+    const head = placedNow.map(([x, y]) => S.at(w, x, y)).find(m => m && m.r === item && hubNet.has(key(m.x + S.DX[m.d], m.y + S.DY[m.d])));
+    modules++; built.push({ item, income: isIncome, ores: oresOf(item), tiles: placedNow.slice(), head: head && { x: head.x, y: head.y } });
+  }
   else if (oreShort && !isIncome) {
     // Out of free ore for a contract: scrap the least valuable income module using that ore
     // (its machines only; its belts may carry other modules' items).
@@ -334,12 +379,14 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
       built.splice(pick, 1); scrapped++; busy += T_THINK * 2;
     } else failed++;
   } else { failed++; for (const [x, y] of placedNow) { S.remove(w, x, y); const k = key(x, y); hubNet.delete(k); feed.delete(k); } busy += T_THINK; }
+  // a failed build gives redirected lines back to the hub
+  if (!ok) for (const u of redirUndo) { if (!S.at(w, u.x, u.y)) { S.place(w, 'belt', u.x, u.y, u.d); hubNet.add(key(u.x, u.y)); } u.mod.redirected = false; }
 }
 function mmss(t) { return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
 console.log(log.join('\n'));
 console.log(minuteLog.filter((_, i) => i % 5 === 4 || i < 5).join('\n'));
 const R = S.rates(w, 30);
-console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} scrapped ${scrapped} rebuilds ${rebuilds} tech ${Object.keys(s.tech).join(',')}`);
+console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} redirects ${redirects} scrapped ${scrapped} rebuilds ${rebuilds} tech ${Object.keys(s.tech).join(',')}`);
 console.log('made', JSON.stringify(s.stats.made));
 if (process.env.MAP) {
   const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };

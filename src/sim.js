@@ -313,18 +313,29 @@ function beltAccept(b, item, dir) {
 }
 
 // Parts a machine can't use (not in its recipe) pass straight through to its output. A part
-// whose slot is full waits, as usual, unless it is blocking a part the machine still needs
-// further back on the same belt: then it passes too, so a mixed belt never jams.
+// whose slot is full waits, as usual, unless it is holding up different parts further back on
+// the same belt: then it passes too, so a mixed belt never jams.
 const PASS_CAP = 2;
 function passThrough(m, item) {
   if (m.pass.length >= PASS_CAP) return false;
   m.pass.push(item);
   return true;
 }
-function blocksNeeded(w, m, rec, dir) {
-  const b = at(w, m.x - DX[dir], m.y - DY[dir]);
-  if (!b || b.t !== 'belt') return false;
-  for (const o of b.items) { const n = rec.in[o.i]; if (n && (m.inb[o.i] || 0) < n * 2) return true; }
+// Is `item` (whose slot is full) holding up something else on the belt behind it? Walks up to
+// 8 tiles back. Anything different counts: a part the machine still needs, or one it would
+// pass on. A belt carrying only this one item just waits, as usual.
+function blocksOthers(w, m, rec, item, dir) {
+  let b = at(w, m.x - DX[dir], m.y - DY[dir]);
+  for (let n = 0; n < 8 && b && b.t === 'belt'; n++) {
+    for (const o of b.items) {
+      if (o.i === item) continue;
+      const k = rec.in[o.i];
+      if (!k || (m.inb[o.i] || 0) < k * 2) return true;
+    }
+    const from = b.curve >= 0 ? b.curve : b.d;
+    const p = at(w, b.x - DX[from], b.y - DY[from]);
+    b = p && p.t === 'belt' && p.d === from ? p : null;
+  }
   return false;
 }
 function machineAccept(w, m, item, dir) {
@@ -343,7 +354,7 @@ function machineAccept(w, m, item, dir) {
   const need = rec.in[item];
   if (!need) return passThrough(m, item);
   const have = m.inb[item] || 0;
-  if (have >= need * 2) return blocksNeeded(w, m, rec, dir) && passThrough(m, item);
+  if (have >= need * 2) return blocksOthers(w, m, rec, item, dir) && passThrough(m, item);
   m.inb[item] = have + 1;
   return true;
 }

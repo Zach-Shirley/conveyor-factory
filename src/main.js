@@ -273,7 +273,12 @@ function commitBelt(path) {
   let placed = 0, why = '';
   path.forEach((p, i) => {
     const m = S.at(w, p.x, p.y);
-    if (m && m.t === 'belt') { if (m.d !== dirs[i]) S.rotate(w, p.x, p.y, dirs[i]); return; }
+    if (m && m.t === 'belt') {
+      // Ending a drag on an existing belt joins it: keep its direction (unless it points back up the drag).
+      if (i === path.length - 1 && path.length > 1 && m.d !== ((dirs[i] + 2) & 3)) return;
+      if (m.d !== dirs[i]) S.rotate(w, p.x, p.y, dirs[i]);
+      return;
+    }
     if (m) return;
     const r = S.place(w, 'belt', p.x, p.y, dirs[i]);
     if (r) why = why || r; else placed++;
@@ -580,6 +585,7 @@ const TUT = [
 ];
 function tutDone() { return w.s.tut >= TUT.length; }
 let tutShown = -1;
+let tutShownAt = 0;
 function tutTick(force) {
   const s = w.s;
   for (const el of document.querySelectorAll('.hi')) el.classList.remove('hi');
@@ -589,7 +595,10 @@ function tutTick(force) {
   if (tutDone()) { tipTick(); return; }
   const st = TUT[s.tut];
   $('coachSkip').hidden = false;
+  // the closing card steps aside by itself after a while, so it never sits on the map for good
+  if (st.ok && s.tut === TUT.length - 1 && tutShown === s.tut && s.time - tutShownAt > 25) { s.tut = TUT.length; save(); return tutTick(); }
   if (tutShown !== s.tut || force) {
+    if (tutShown !== s.tut) tutShownAt = s.time;
     tutShown = s.tut;
     $('coachText').innerHTML = `<small style="color:var(--gold)">${s.tut + 1}/${TUT.length}</small> ${st.text}`;
     $('coachOk').hidden = !st.ok;

@@ -239,7 +239,7 @@ export function canPlace(w, t, x, y) {
   if (!toolUnlocked(w, t)) return 'Locked — buy it in Tech';
   if (!inBounds(w, x, y)) return 'Outside your land';
   if (at(w, x, y)) return 'Occupied';
-  if (rockAt(w, x, y)) return 'Rock — bridge over it';
+  if (rockAt(w, x, y)) return w.s.tech.bridge ? 'Rock — bridge over it' : 'Rock — belt around it (Bridges hop it later)';
   if (t === 'extractor' && !oreAt(w, x, y)) return 'Extractors go on ore';
   if (w.s.cash < costOf(w, t)) return 'Not enough cash';
   return '';

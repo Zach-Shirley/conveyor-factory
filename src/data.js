@@ -158,7 +158,7 @@ export function contractAt(idx) {
 // grows each patch a little and lays rock ridges you must belt around (or bridge over).
 export const BIOMES = {
   plains: { name: 'Plains', desc: 'Open ground. The classic start.' },
-  canyon: { name: 'Canyon', desc: 'Rock ridges to route around, richer ore. Bridges hop the rock.' },
+  canyon: { name: 'Canyon', desc: 'Rock ridges to route around, richer ore. Bridges (Tech) hop the rock.' },
 };
 
 // Patches: [dx, dy, radius, ore, mapIndex]. Relative to map centre.

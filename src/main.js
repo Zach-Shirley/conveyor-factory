@@ -1,5 +1,5 @@
 import {
-  GAME_ID, ITEMS, RECIPES, MACHINES, TOOL_ORDER, TECH, ACHIEVEMENTS, CONTRACTS, MAP_SIZES, MAP_W, MAP_H, contractAt,
+  GAME_ID, BIOMES, ITEMS, RECIPES, MACHINES, TOOL_ORDER, TECH, ACHIEVEMENTS, CONTRACTS, MAP_SIZES, MAP_W, MAP_H, contractAt,
 } from './data.js';
 import * as S from './sim.js';
 import { render, drawMachine, itemSprite } from './render.js';
@@ -26,7 +26,9 @@ function load() {
   return fresh;
 }
 const fresh = load();
+let begun = false;
 function save() {
+  if (!begun) return;
   try { S.snapshotRates(w); localStorage.setItem(SAVE_KEY, S.serialize(w)); } catch (e) { console.warn('save failed', e); }
 }
 
@@ -698,12 +700,37 @@ window.addEventListener('pagehide', () => { if (!skipSave) save(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && !skipSave) save(); });
 
 function begin() {
-  $('start').hidden = true;
+  $('start').hidden = true; begun = true;
   fitMap(); refreshTop(); updateTop(); tutTick(true);
   if (offlineReport) showOffline(offlineReport);
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 $('btnPlay').addEventListener('click', () => { unlock(); begin(); });
 if (!fresh) { $('btnPlay').textContent = 'Continue'; }
+else {
+  // New factory: pick a starting land.
+  $('btnPlay').hidden = true;
+  const box = $('biomes'); box.hidden = false;
+  box.innerHTML = Object.entries(BIOMES).map(([id, b]) => `<button class="biome" data-biome="${id}"><canvas width="96" height="96"></canvas><b>${b.name}</b><small>${b.desc}</small></button>`).join('');
+  for (const el of box.querySelectorAll('.biome')) {
+    const id = el.dataset.biome;
+    drawBiomePreview(el.querySelector('canvas'), S.makeWorld(S.newState(w.s.seed, id)));
+    el.addEventListener('click', () => {
+      unlock();
+      if (w.s.biome !== id) w = S.makeWorld(S.newState(w.s.seed, id));
+      begin();
+    });
+  }
+}
+function drawBiomePreview(c, pw) {
+  const x = c.getContext('2d'), b = S.unlockedBounds(MAP_SIZES.length - 1), n = b.x1 - b.x0 + 1, q = c.width / n;
+  const col = { ore_iron: '#8d9bb0', ore_copper: '#d9834a', stone: '#a39a88', coal: '#3a3d46', quartz: '#e9e4f5' };
+  x.fillStyle = '#1b1d25'; x.fillRect(0, 0, c.width, c.height);
+  for (let ty = b.y0; ty <= b.y1; ty++) for (let tx = b.x0; tx <= b.x1; tx++) {
+    const o = S.oreAt(pw, tx, ty), r = S.rockAt(pw, tx, ty), h = S.at(pw, tx, ty);
+    const f = h ? '#e23a4f' : r ? '#6a5646' : o ? col[o] : null;
+    if (f) { x.fillStyle = f; x.fillRect((tx - b.x0) * q, (ty - b.y0) * q, Math.ceil(q), Math.ceil(q)); }
+  }
+}
 // test hook
 window.__cf = { get w() { return w; }, get tool() { return tool; }, get ptrs() { return [...ptrs.keys()]; }, get gesture() { return gesture; }, S, cam, save, view };

@@ -6,7 +6,7 @@ import * as S from '../src/sim.js';
 
 const MINUTES = +(process.argv[2] || 30), SEED = +(process.argv[3] || 12345), ACT = +(process.argv[4] || 1);
 const T_MACHINE = 3 * ACT, T_BELT = 0.35 * ACT, T_THINK = 8 * ACT; // seconds of player time
-const w = S.makeWorld(S.newState(SEED));
+const w = S.makeWorld(S.newState(SEED, process.env.BIOME || 'plains'));
 const s = w.s;
 const C = MAP_W >> 1;
 let busy = 0, modules = 0, failed = 0;
@@ -14,7 +14,7 @@ const log = [];
 const hubNet = new Set();             // belt keys that lead to the hub
 const feed = new Map();               // machine key -> Map(item -> Set of belt keys)
 const key = (x, y) => y * MAP_W + x;
-const free = (x, y) => S.inBounds(w, x, y) && !S.at(w, x, y);
+const free = (x, y) => S.inBounds(w, x, y) && !S.at(w, x, y) && !S.rockAt(w, x, y);
 
 // ---------- routing ----------
 // Dijkstra over free tiles from `start`, to a tile whose neighbour accepts (by `goal`).

@@ -1,6 +1,6 @@
 // Canvas renderer. World units are tiles; camera = {x, y, z} with z = pixels per tile.
 import { ITEMS, MACHINES, RECIPES, MAP_W, MAP_H } from './data.js';
-import { DX, DY, unlockedBounds, oreAt, HUB_R } from './sim.js';
+import { DX, DY, unlockedBounds, oreAt, rockAt, HUB_R } from './sim.js';
 import { fmt as fmtShort } from './fmt.js';
 
 const ORE_GROUND = {
@@ -221,7 +221,18 @@ export function render(g, W, H, w, cam, view) {
     const inside = tx >= ub.x0 && tx <= ub.x1 && ty >= ub.y0 && ty <= ub.y1;
     const X = sx(tx), Y = sy(ty), Z = sx(tx + 1) - X, ZY = sy(ty + 1) - Y;
     const o = oreAt(w, tx, ty);
-    if (o) {
+    if (w.rock && rockAt(w, tx, ty)) {
+      const v = ((tx * 73856093 ^ ty * 19349663) >>> 0) % 7;
+      g.drawImage(tileSprite(`rk${v}`, z * gdpr, (cg, q) => {
+        cg.fillStyle = '#2a211c'; cg.fillRect(0, 0, q, q);
+        const hh = Math.imul(v + 3, 2654435761) >>> 0;
+        const pts = [];
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + ((hh >> k) & 3) * 0.12; const rr = 0.34 + ((hh >> (k * 3)) & 7) / 70; pts.push([0.5 + Math.cos(a) * rr, 0.52 + Math.sin(a) * rr]); }
+        cg.fillStyle = '#5a4a3e'; cg.beginPath(); pts.forEach(([a, b], i) => i ? cg.lineTo(a * q, b * q) : cg.moveTo(a * q, b * q)); cg.closePath(); cg.fill();
+        cg.fillStyle = '#7a6656'; cg.beginPath(); cg.moveTo(pts[3][0] * q, pts[3][1] * q); cg.lineTo(pts[4][0] * q, pts[4][1] * q); cg.lineTo(pts[5][0] * q, pts[5][1] * q); cg.lineTo(0.5 * q, 0.5 * q); cg.closePath(); cg.fill();
+        cg.strokeStyle = '#3a2f28'; cg.lineWidth = Math.max(1, q * 0.04); cg.beginPath(); cg.moveTo(0.42 * q, 0.38 * q); cg.lineTo(0.55 * q, 0.6 * q); cg.stroke();
+      }), X, Y, Z, ZY);
+    } else if (o) {
       const h = (tx * 73856093 ^ ty * 19349663) >>> 0;
       const v = h % 13;
       g.drawImage(tileSprite(`o${o}${v}`, z * gdpr, (cg, q) => {

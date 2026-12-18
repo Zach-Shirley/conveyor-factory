@@ -124,12 +124,12 @@ export const CONTRACTS = [
   { needs: { motor: 300 }, reward: 90000, text: 'Motor works', tip: '<b>Motors</b> take steel, 2 gears and a circuit. Out of sides? Merge parts onto one belt: a machine takes what it needs and passes the rest straight out its arrow side, so a mixed belt never jams. A <b>Sorter</b> can still split parts onto their own sides.' },
   { needs: { frame: 500, glass: 1000 }, reward: 160000, tier: 5, text: 'Glass house', tip: '<b>Glass</b> is quartz (the pale patch) through a smelter. <b>Frames</b> are 2 steel + 3 bricks.' },
   { needs: { processor: 1000 }, reward: 300000, text: 'Silicon valley' },
-  { needs: { motor: 2000, battery: 2000 }, reward: 600000, tier: 6, text: 'Power tools' },
+  { needs: { motor: 2000, battery: 2000 }, reward: 600000, tier: 6, text: 'Power tools', tip: '<b>Batteries</b> come from the Forge: 1 copper plate + 2 coal. Set a forge to Battery next to a coal patch and belt copper plates into it.' },
   { needs: { robot_arm: 500 }, reward: 1200000, text: 'Automation', tip: 'The <b>Fabricator</b> builds robot arms from a motor, a processor and a frame. You already make all three: turn your motor, processor and frame belts into one fabricator instead of the Hub. They can share a belt; parts it can\'t use yet pass straight through.' },
   { needs: { processor: 3000, robot_arm: 1200 }, reward: 2500000, tier: 7, map: 4, text: 'Robot fleet' },
-  { needs: { drone: 800 }, reward: 5000000, text: 'Air delivery' },
+  { needs: { drone: 800 }, reward: 5000000, text: 'Air delivery', tip: '<b>Drones</b>: a robot arm, 2 batteries and a processor in a fabricator. Turn your robot-arm belt into a new fabricator instead of the Hub, then bring batteries and processors in on one shared belt.' },
   { needs: { drone: 2500, battery: 12000 }, reward: 12000000, text: 'Drone swarm' },
-  { needs: { satellite: 200 }, reward: 30000000, text: 'Orbit' },
+  { needs: { satellite: 200 }, reward: 30000000, text: 'Orbit', tip: '<b>Satellites</b>: 4 drones, 4 frames and 4 processors in a fabricator. Same trick: send your drone line into it and share one belt for frames and processors.' },
   { needs: { satellite: 800 }, reward: 100000000, tier: 8, text: 'Constellation' },
   { needs: { quantum_chip: 1200 }, reward: 200000000, text: 'Quantum leap', tip: 'Tier 8: <b>Quantum chips</b> are 2 processors + 2 glass + 1 battery in an assembler. Copy a working processor line with the <b>Copy</b> tool to grow fast.' },
   { needs: { quantum_chip: 3000, satellite: 400 }, reward: 450000000, text: 'Ground control' },
@@ -153,6 +153,13 @@ export function endlessContract(k) {
 export function contractAt(idx) {
   return idx < CONTRACTS.length ? CONTRACTS[idx] : endlessContract(idx - CONTRACTS.length);
 }
+
+// Starting lands. Plains is the original open map; Canyon turns the ore layout a quarter turn,
+// grows each patch a little and lays rock ridges you must belt around (or bridge over).
+export const BIOMES = {
+  plains: { name: 'Plains', desc: 'Open ground. The classic start.' },
+  canyon: { name: 'Canyon', desc: 'Rock ridges to route around, richer ore. Bridges hop the rock.' },
+};
 
 // Patches: [dx, dy, radius, ore, mapIndex]. Relative to map centre.
 export const PATCHES = [

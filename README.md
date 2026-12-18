@@ -2,6 +2,8 @@
 
 A grid automation sim for phone and desktop. Mine ore, draw belts, smelt and assemble ever more complex products, and ship them to the Hub. Contracts unlock tech tiers and more land; the tech shop spends your earnings on new machines and upgrades. The factory keeps earning (at a capped rate) while you're away.
 
+A new factory starts on one of two lands: **Plains** (open ground) or **Canyon** (rock ridges you belt around or bridge over, with bigger ore patches).
+
 Play: https://zach-shirley.github.io/conveyor-factory/
 
 ## Controls
@@ -12,6 +14,6 @@ Play: https://zach-shirley.github.io/conveyor-factory/
 - Copy & paste: pick Copy, drag a box over machines, then tap where the copy goes (tap the same spot again to build; mouse builds on click). Rotate turns the blueprint. Recipes and sorter choices come along.
 
 ## Development
-Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc. `node tools/bot.mjs [minutes] [seed] [actionScale]` is a real-layout player: it places extractors, machines and routed belts in the actual engine and reports when each contract finishes.
+Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc. `node tools/bot.mjs [minutes] [seed] [actionScale]` is a real-layout player: it places extractors, machines and routed belts in the actual engine and reports when each contract finishes (`BIOME=canyon` plays the canyon map).
 
 All rights reserved; source is public to read.

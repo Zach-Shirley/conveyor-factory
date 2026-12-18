@@ -1,7 +1,7 @@
 // Pure simulation: no DOM. Runs in the browser and in node (tests, balance bot).
 import {
   ITEMS, RECIPES, MACHINES, TECH, TECH_BY_ID, MAP_W, MAP_H, MAP_SIZES, PATCHES,
-  ACHIEVEMENTS, CONTRACTS, contractAt, machineCost,
+  ACHIEVEMENTS, CONTRACTS, contractAt, machineCost, BIOMES,
 } from './data.js';
 
 export const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
@@ -19,9 +19,9 @@ export function rng(seed) {
 }
 
 // ---------- state ----------
-export function newState(seed = (Math.random() * 1e9) | 0) {
+export function newState(seed = (Math.random() * 1e9) | 0, biome = 'plains') {
   return {
-    v: SAVE_VERSION, seed, cash: 60, earned: 0, time: 0,
+    v: SAVE_VERSION, seed, biome: BIOMES[biome] ? biome : 'plains', cash: 60, earned: 0, time: 0,
     tier: 0, mapI: 0, ci: 0, cp: {}, tech: {},
     b: [],                    // buildings: [type, x, y, d, extra]
     stats: { delivered: 0, byItem: {}, made: {} },
@@ -31,11 +31,13 @@ export function newState(seed = (Math.random() * 1e9) | 0) {
 }
 
 // Patch map from seed: deterministic, so saves only need the seed.
-export function buildOre(seed) {
+export function buildOre(seed, biome = 'plains') {
   const ore = new Array(MAP_W * MAP_H).fill(null);
   const r = rng(seed * 7 + 13);
   const cx = MAP_W >> 1, cy = MAP_H >> 1;
-  for (const [dx, dy, rad, type] of PATCHES) {
+  const turn = biome === 'canyon';
+  for (const [ax, ay, arad, type] of PATCHES) {
+    const dx = turn ? -ay : ax, dy = turn ? ax : ay, rad = turn ? arad * 1.18 + 0.15 : arad;
     const px = cx + dx + Math.round((r() - 0.5) * 1.2), py = cy + dy + Math.round((r() - 0.5) * 1.2);
     const R = Math.ceil(rad + 1);
     for (let y = py - R; y <= py + R; y++) for (let x = px - R; x <= px + R; x++) {
@@ -48,6 +50,34 @@ export function buildOre(seed) {
   return ore;
 }
 
+// Canyon rock: short ridges (random walks) kept off ore, off the hub's ring, and thin near the
+// start so the first land stays easy. Nothing can be built on rock; bridges fly over it.
+export function buildRock(seed, biome, ore) {
+  if (biome !== 'canyon') return null;
+  const rock = new Uint8Array(MAP_W * MAP_H);
+  const r = rng(seed * 31 + 7);
+  const cx = MAP_W >> 1, cy = MAP_H >> 1;
+  const ok = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && !ore[y * MAP_W + x]
+    && Math.max(Math.abs(x - cx), Math.abs(y - cy)) >= 4
+    && !(ore[y * MAP_W + x + 1] && ore[y * MAP_W + x - 1]);
+  for (let n = 0; n < 46; n++) {
+    let x = Math.floor(r() * MAP_W), y = Math.floor(r() * MAP_H);
+    const far = Math.max(Math.abs(x - cx), Math.abs(y - cy));
+    if (far < 5) continue;
+    let d = Math.floor(r() * 4);
+    const len = far < 8 ? 2 + Math.floor(r() * 2) : 3 + Math.floor(r() * 5);
+    for (let k = 0; k < len; k++) {
+      if (ok(x, y)) rock[y * MAP_W + x] = 1;
+      if (r() < 0.3) d = (d + (r() < 0.5 ? 1 : 3)) % 4;
+      x += DX[d]; y += DY[d];
+    }
+  }
+  return rock;
+}
+export function rockAt(w, x, y) {
+  return !!(w.rock && x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && w.rock[y * MAP_W + x]);
+}
+
 export function unlockedBounds(mapI) {
   const s = MAP_SIZES[mapI];
   const x0 = (MAP_W >> 1) - (s >> 1), y0 = (MAP_H >> 1) - (s >> 1);
@@ -57,9 +87,10 @@ export function unlockedBounds(mapI) {
 // ---------- world (runtime) ----------
 export function makeWorld(state) {
   const w = {
-    s: state, grid: new Array(MAP_W * MAP_H).fill(null), ore: buildOre(state.seed),
+    s: state, grid: new Array(MAP_W * MAP_H).fill(null), ore: buildOre(state.seed, state.biome),
     list: [], events: [], fx: null, t0: state.time, buckets: [], bucketT: -1, achT: 0, counts: {},
   };
+  w.rock = buildRock(state.seed, state.biome, w.ore);
   const cx = MAP_W >> 1, cy = MAP_H >> 1;
   w.hub = { t: 'hub', x: cx - HUB_R, y: cy - HUB_R, d: 0 };
   for (let y = -HUB_R; y <= HUB_R; y++) for (let x = -HUB_R; x <= HUB_R; x++) w.grid[(cy + y) * MAP_W + cx + x] = w.hub;
@@ -123,6 +154,7 @@ export function migrate(raw) {
   s.stats = Object.assign({ delivered: 0, byItem: {}, made: {} }, raw.stats || {});
   for (const k of ['cp', 'tech', 'ach', 'lastRecipe', 'rates', 'tips']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
   if (!Array.isArray(s.b)) s.b = [];
+  if (!BIOMES[s.biome]) s.biome = 'plains';
   // Contract rewards can move between versions: grant every tier and land step already earned.
   for (let i = 0; i < Math.min(s.ci | 0, CONTRACTS.length); i++) {
     const c = CONTRACTS[i];
@@ -207,6 +239,7 @@ export function canPlace(w, t, x, y) {
   if (!toolUnlocked(w, t)) return 'Locked — buy it in Tech';
   if (!inBounds(w, x, y)) return 'Outside your land';
   if (at(w, x, y)) return 'Occupied';
+  if (rockAt(w, x, y)) return 'Rock — bridge over it';
   if (t === 'extractor' && !oreAt(w, x, y)) return 'Extractors go on ore';
   if (w.s.cash < costOf(w, t)) return 'Not enough cash';
   return '';
@@ -694,6 +727,7 @@ export function planBlueprint(w, bp, ax, ay) {
     else if (!toolUnlocked(w, t)) why = 'Locked';
     else if (!inBounds(w, x, y)) why = 'Outside your land';
     else if (at(w, x, y)) why = 'Occupied';
+    else if (rockAt(w, x, y)) why = 'Rock';
     else if (t === 'extractor' && !oreAt(w, x, y)) why = 'Extractors go on ore';
     let c = 0;
     if (!why) {

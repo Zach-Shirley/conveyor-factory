@@ -193,3 +193,25 @@ test('mixed belt: a full slot passes when a needed part is a few tiles back', ()
   for (let i = 0; i < 600; i++) S.step(w, 1 / 60);
   assert.ok((A.inb.wire || 0) >= 1, 'wire got in: ' + JSON.stringify(A.inb));
 });
+
+test('canyon biome: rock blocks building, plains and old saves have none', () => {
+  const w = S.makeWorld(S.newState(777, 'canyon'));
+  w.s.cash = 1e6; w.s.mapI = 4;
+  let rx = -1, ry = -1;
+  for (let y = 0; y < 48 && rx < 0; y++) for (let x = 0; x < 48; x++) if (S.rockAt(w, x, y)) { rx = x; ry = y; break; }
+  assert.ok(rx >= 0, 'canyon has rock');
+  assert.equal(S.oreAt(w, rx, ry), null, 'rock never sits on ore');
+  assert.match(S.place(w, 'belt', rx, ry, 0), /Rock/);
+  // the start ring around the hub stays clear
+  for (let y = 20; y <= 28; y++) for (let x = 20; x <= 28; x++) assert.equal(S.rockAt(w, x, y), false);
+  // same seed, same canyon
+  const w2 = S.makeWorld(S.newState(777, 'canyon'));
+  assert.deepEqual([...w2.rock], [...w.rock]);
+  // an old save (no biome field) loads as plains
+  const old = JSON.parse(S.serialize(S.makeWorld(S.newState(777)))); delete old.biome;
+  const m = S.migrate(old);
+  assert.equal(m.biome, 'plains');
+  assert.equal(S.makeWorld(m).rock, null);
+  // the biome survives a save round trip
+  assert.equal(S.migrate(JSON.parse(S.serialize(w))).biome, 'canyon');
+});

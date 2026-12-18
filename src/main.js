@@ -52,6 +52,24 @@ function fitMap() {
   cam.z = clampZ(Math.min(W / span, availH / span, W >= 700 ? 40 : 96));
   cam.x = MAP_W / 2; cam.y = MAP_H / 2 + (BOT() - TOP()) / 2 / cam.z;
 }
+// Glide the camera to a fitted view of the land (after it grows).
+let camAnim = null;
+function glideToLand() {
+  const from = { x: cam.x, y: cam.y, z: cam.z };
+  fitMap(); const to = { x: cam.x, y: cam.y, z: cam.z };
+  Object.assign(cam, from);
+  camAnim = { from, to, t: 0 };
+}
+function camTick(dt) {
+  if (!camAnim) return;
+  if (ptrs.size) { camAnim = null; return; }        // the player grabbed the map: stop gliding
+  camAnim.t = Math.min(1, camAnim.t + dt / 0.9);
+  const k = camAnim.t < 0.5 ? 2 * camAnim.t * camAnim.t : 1 - Math.pow(-2 * camAnim.t + 2, 2) / 2;
+  const { from, to } = camAnim;
+  cam.x = from.x + (to.x - from.x) * k; cam.y = from.y + (to.y - from.y) * k;
+  cam.z = Math.exp(Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * k);
+  if (camAnim.t >= 1) camAnim = null;
+}
 function clampZ(z) { return Math.max(12, Math.min(96, z)); }
 function clampCam() {
   const b = S.unlockedBounds(w.s.mapI);
@@ -330,6 +348,10 @@ function onTap(t, pt) {
   else {
     sfx.place();
     view.floaters.push({ x: t.x + 0.5, y: t.y, text: '-$' + fmt(S.costOf(w, tool)), age: 0, life: 0.9, color: '#ff9aa6' });
+    if (tool === 'extractor' && !w.s.tips.ext && S.costOf(w, 'extractor') >= MACHINES.extractor.cost * 2) {
+      w.s.tips.ext = 1;
+      toast(`Extractors cost more the more you own (next $${fmt(S.costOf(w, 'extractor'))}). Drill upgrades in Tech get more from each one.`, 'gold');
+    }
     if (tool === 'bridge') {
       const me = S.at(w, t.x, t.y);
       const pair = me.partner || w.list.find(o => o.t === 'bridge' && o.partner === me);
@@ -500,6 +522,7 @@ function openInspect(x, y) {
   if (!m || m.t === 'hub') return;
   const M = MACHINES[m.t];
   let h = `<h2>${M.name}</h2><p class="mst">${machineStatus(m)}</p>`;
+  if (m.t === 'extractor') h += `<p style="font-size:12.5px;color:var(--dim)">Each extractor costs a bit more than the last (next one $${fmt(S.costOf(w, 'extractor'))}). Taking one down refunds the current price. Drill upgrades in Tech get more ore from the ones you have.</p>`;
   if (m.inb && m.t !== 'smelter') {
     h += `<h3>Recipe</h3><div class="recipes">`;
     for (const [k, r] of Object.entries(RECIPES)) {
@@ -560,6 +583,7 @@ function openHelp() {
   <p><b>Place:</b> pick a tool, tap a tile. The white arrow shows where a machine outputs. Use <b>⟳ Rotate</b> before placing, or tap a machine with ✋ and rotate it.</p>
   <p><b>Belts:</b> with the Belt tool, drag a line. Belts follow your finger and turn corners. Belts joining from the side merge.</p>
   <p><b>Machines</b> take input from any side except their arrow side, and push output out of the arrow. Parts a machine can't use (or already has plenty of) pass straight through to its arrow side, so one belt can carry mixed parts and you can line machines up along it.</p>
+  <p><b>Extractors</b> get a little pricier with each one you own; taking one down refunds the current price. Drill upgrades in Tech raise what each one mines.</p>
   <p><b>Copy &amp; paste:</b> pick <b>Copy</b>, drag a box over a working setup, then tap where the copy should go (tap the same spot again to build). ⟳ turns it. Recipes and sorter choices come along; missing ore or cash skips those tiles.</p>
   <p><b>Move the map:</b> drag with ✋ (or with a machine tool), pinch to zoom. Mouse: wheel zooms, right-drag pans.</p>
   <p><b>Keys:</b> 1–9 tools, R rotate, X remove, H hand, Q pick the building under the cursor, B copy/paste, T tech, C contracts, P pause, M mute.</p>
@@ -698,7 +722,7 @@ function handleEvents() {
       sfx.contract();
       const bits = ['+$' + fmt(e.c.reward)];
       if (e.c.tier) bits.push(`Tier ${e.c.tier} tech open`);
-      if (e.c.map) bits.push('more land');
+      if (e.c.map) { bits.push('more land'); glideToLand(); }
       if (e.c.grant) bits.push(e.c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' tech unlocked free');
       toast(`Contract #${e.idx + 1} done! ${bits.join(' · ')}`, 'gold');
       view.floaters.push({ x: C + 0.5, y: C - 1, text: '+$' + fmt(e.c.reward), age: 0, life: 1.8, color: '#ffe08a' });
@@ -753,6 +777,7 @@ function frame(now) {
     const a = gesture && gesture.pt === 'mouse' ? null : (hover && !bpAt ? bpAnchor(hover) : bpAt);
     view.bpGhost = a ? { ...S.planBlueprint(w, bp, a.x, a.y), a, w: bp.w, h: bp.h, armed: !!bpAt } : null;
   } else view.bpGhost = null;
+  camTick(Math.min(dt || 1 / 60, 0.05));
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   render(g, W, H, w, cam, view);
   if (now - lastTopUpdate > 250) {

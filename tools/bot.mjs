@@ -117,7 +117,7 @@ function intoGoal(M, item) {
 // ---------- building ----------
 let placedNow = [], oreShort = null, scrapped = 0;
 const built = [], failsBy = {};
-let failRow = 0, rebuilds = 0;   // {item, income, ores, tiles}
+let failRow = 0, rebuilds = 0, stagedN = 0;   // {item, income, ores, tiles}
 function placeOrFail(t, x, y, d) {
   const r = S.place(w, t, x, y, d);
   if (r) throw new Error(r);
@@ -229,11 +229,11 @@ function redirect(item, goal, net) {
       const n = S.at(w, fx - S.DX[d], fy - S.DY[d]);
       if (n && n !== head && (n.d === d || n.t === 'splitter')) shared = true;
     }
-    if (shared) continue;
+    if (shared) { if (process.env.DBG) console.log('  redirect shared', item); continue; }
     const bd = b.d;
     S.remove(w, fx, fy); hubNet.delete(key(fx, fy));
     const path = route({ x: fx, y: fy }, head.d, goal);
-    if (!path) { S.place(w, 'belt', fx, fy, bd); hubNet.add(key(fx, fy)); continue; }
+    if (!path) { if (process.env.DBG) console.log('  redirect no route', item, fx, fy); S.place(w, 'belt', fx, fy, bd); hubNet.add(key(fx, fy)); continue; }
     layBelts(path, net);
     mod.redirected = true; redirUndo.push({ x: fx, y: fy, d: bd, mod });
     busy += T_THINK;
@@ -345,19 +345,36 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
     item = best || item;
   }
   if (!item) continue;
+  // Staging, the way a person builds a deep product: after the target failed to lay out in one
+  // piece, first ship each missing part to the Hub on its own line, then turn those lines into it.
+  let staged = false;
+  if (process.env.STAGE && item === target && RECIPES[item] && RECIPES[item].machine === 'fabricator' && RECIPES[item].tier >= 6 && (failsBy[item] || 0) >= 1) {
+    const missing = Object.keys(RECIPES[item].in).filter(i => RECIPES[i] && !c.needs[i] && canMake(i)
+      && !built.some(m => m.item === i && m.head && !m.redirected));
+    if (missing.length) { item = missing[0]; staged = true; }
+  }
   if (s.cash < estCost(item)) continue;
   busy += T_THINK;
   placedNow = []; oreShort = null; redirUndo = [];
-  const isIncome = item !== target;
+  const isIncome = item !== target && !staged;
   let ok = false;
-  try { ok = buildProducer(item, hubGoal, hubNet, { x: C, y: C }); } catch (e) { ok = false; if (process.env.DBG) console.log('fail', item, e.message, placedNow.length); }
+  // site a product next to the lines that already make its parts, so they can be turned into it
+  let anchor = { x: C, y: C };
+  if (process.env.STAGE && RECIPES[item] && RECIPES[item].machine === 'fabricator' && RECIPES[item].tier >= 6) {
+    const heads = built.filter(m => m.head && !m.redirected && RECIPES[item].in[m.item] && !c.needs[m.item]).map(m => m.head);
+    if (heads.length) anchor = { x: Math.round(heads.reduce((a, h) => a + h.x, 0) / heads.length), y: Math.round(heads.reduce((a, h) => a + h.y, 0) / heads.length) };
+  }
+  try { ok = buildProducer(item, hubGoal, hubNet, anchor); } catch (e) { ok = false; if (process.env.DBG) console.log('fail', item, e.message, placedNow.length); }
   if (!ok && process.env.DBG) console.log('fail?', item, mmss(s.time), placedNow.length);
   if (!ok) failsBy[item] = (failsBy[item] || 0) + 1;
+  if (ok && staged) stagedN++;
   failRow = ok ? 0 : failRow + 1;
-  if (!ok && failRow >= 6 && !isIncome) {
+  if (!ok && !isIncome && (staged ? failRow >= 12 : failRow >= 6)) {
     // Cramped: tear the whole factory down (full refund) and lay it out again on today's land.
     for (const m of w.list.slice()) S.remove(w, m.x, m.y);
     hubNet.clear(); feed.clear(); built.length = 0; for (const k in failsBy) delete failsBy[k];
+    // a deep product (its parts are made products too) is staged from the start next time
+    if (target && RECIPES[target] && RECIPES[target].machine === 'fabricator' && RECIPES[target].tier >= 6) failsBy[target] = 1;
     busy += 0.3 * ACT * 60 + T_THINK * 3; failRow = 0; rebuilds++;
     if (process.env.DBG) console.log('rebuild at', mmss(s.time));
     continue;
@@ -386,7 +403,7 @@ function mmss(t) { return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).pa
 console.log(log.join('\n'));
 console.log(minuteLog.filter((_, i) => i % 5 === 4 || i < 5).join('\n'));
 const R = S.rates(w, 30);
-console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} redirects ${redirects} scrapped ${scrapped} rebuilds ${rebuilds} tech ${Object.keys(s.tech).join(',')}`);
+console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} redirects ${redirects} staged ${stagedN} scrapped ${scrapped} rebuilds ${rebuilds} tech ${Object.keys(s.tech).join(',')}`);
 console.log('made', JSON.stringify(s.stats.made));
 if (process.env.MAP) {
   const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };

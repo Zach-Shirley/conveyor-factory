@@ -14,6 +14,6 @@ Play: https://zach-shirley.github.io/conveyor-factory/
 - Copy & paste: pick Copy, drag a box over machines, then tap where the copy goes (tap the same spot again to build; mouse builds on click). Rotate turns the blueprint. Recipes and sorter choices come along.
 
 ## Development
-Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc. `node tools/bot.mjs [minutes] [seed] [actionScale]` is a real-layout player: it places extractors, machines and routed belts in the actual engine and reports when each contract finishes (`BIOME=canyon` plays the canyon map).
+Plain ES modules, no build step. `npm test` runs the simulation tests (node). `node tools/econ.mjs [secondsPerMachine]` runs the economy-model player that measures the length of the story arc. `node tools/bot.mjs [minutes] [seed] [actionScale]` is a real-layout player: it places extractors, machines and routed belts in the actual engine and reports when each contract finishes (`BIOME=canyon` plays the canyon map; `STAGE=1` builds the parts of drones and later products as separate Hub lines first, then turns them into the product).
 
 All rights reserved; source is public to read.

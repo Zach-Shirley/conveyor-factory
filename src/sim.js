@@ -358,16 +358,31 @@ function passThrough(m, item) {
 // 8 tiles back. Anything different counts: a part the machine still needs, or one it would
 // pass on. A belt carrying only this one item just waits, as usual.
 function blocksOthers(w, m, rec, item, dir) {
+  const other = (i) => { if (i === item) return false; const k = rec.in[i]; return !k || (m.inb[i] || 0) < k * 2; };
+  // Walk back up the feed: belts, and through bridges, splitters and sorters (their buffers count too).
   let b = at(w, m.x - DX[dir], m.y - DY[dir]);
-  for (let n = 0; n < 8 && b && b.t === 'belt'; n++) {
-    for (const o of b.items) {
-      if (o.i === item) continue;
-      const k = rec.in[o.i];
-      if (!k || (m.inb[o.i] || 0) < k * 2) return true;
-    }
-    const from = b.curve >= 0 ? b.curve : b.d;
+  for (let n = 0; n < 10 && b; n++) {
+    let from;
+    if (b.t === 'belt') {
+      for (const o of b.items) if (other(o.i)) return true;
+      from = b.curve >= 0 ? b.curve : b.d;
+    } else if (b.t === 'bridge') {
+      for (const i of b.buf) if (other(i)) return true;
+      for (const f of b.fly) if (other(f.i)) return true;
+      // an exit bridge: hop back to the entrance that throws to it
+      let src = null;
+      for (let k = 2; k <= BRIDGE_RANGE && !src; k++) {
+        const o = at(w, b.x - DX[b.d] * k, b.y - DY[b.d] * k);
+        if (o && o.t === 'bridge' && o.partner === b) src = o;
+      }
+      if (src) { for (const i of src.buf) if (other(i)) return true; for (const f of src.fly) if (other(f.i)) return true; b = src; }
+      from = b.d;
+    } else if (b.t === 'splitter' || b.t === 'sorter') {
+      for (const i of b.buf) if (other(i)) return true;
+      from = b.d;
+    } else return false;
     const p = at(w, b.x - DX[from], b.y - DY[from]);
-    b = p && p.t === 'belt' && p.d === from ? p : null;
+    b = p && (p.t === 'belt' ? p.d === from : (p.t === 'bridge' || p.t === 'splitter' || p.t === 'sorter') && p.d === from) ? p : null;
   }
   return false;
 }

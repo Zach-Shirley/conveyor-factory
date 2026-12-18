@@ -215,3 +215,22 @@ test('canyon biome: rock blocks building, plains and old saves have none', () =>
   // the biome survives a save round trip
   assert.equal(S.migrate(JSON.parse(S.serialize(w))).biome, 'canyon');
 });
+
+test('mixed feed through a bridge: a full slot passes when another part waits behind the bridge', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tech.assembler = 1; s.tech.bridge = 1; s.tier = 3;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  let x = b.x0 + 1, y = b.y0 + 1;
+  while ([0, 1, 2, 3, 4, 5, 6, 7].some(k => S.at(w, x + k, y))) x++;
+  S.place(w, 'belt', x, y, 0); S.place(w, 'bridge', x + 1, y, 0); S.place(w, 'bridge', x + 4, y, 0);
+  S.place(w, 'assembler', x + 5, y, 0); S.place(w, 'belt', x + 6, y, 0);
+  const A = S.at(w, x + 5, y); S.setRecipe(w, A, 'circuit');
+  A.inb = { plate_iron: 2 };
+  assert.equal(S.at(w, x + 1, y).partner, S.at(w, x + 4, y), 'bridges paired');
+  // the exit bridge holds plates the machine already has plenty of; wire waits on the belt behind
+  S.at(w, x + 4, y).buf = ['plate_iron', 'plate_iron', 'plate_iron', 'plate_iron'];
+  S.at(w, x + 1, y).buf = ['plate_iron', 'wire'];
+  S.at(w, x, y).items = [{ i: 'wire', p: 0.5 }];
+  for (let i = 0; i < 900; i++) S.step(w, 1 / 60);
+  assert.ok((A.inb.wire || 0) >= 1 || (w.s.stats.made.circuit || 0) > 0, 'wire got in: ' + JSON.stringify(A.inb));
+});

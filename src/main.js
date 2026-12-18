@@ -44,11 +44,12 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-function fitMap() {
+function fitMap(whole) {
   const size = MAP_SIZES[w.s.mapI];
   const availH = H - TOP() - BOT();
-  // Phone: fill the screen with the land. Desktop: show the land plus a ring of locked ground, at a calmer zoom.
-  const span = W >= 700 ? Math.min(size, 20) + 8 : Math.min(size, 15) + 1;
+  // Phone: fill the screen with the land. Desktop: show the land plus a ring of locked ground, at a calmer zoom
+  // (or, when the land has just grown, all of it).
+  const span = W >= 700 ? (whole ? size + 3 : Math.min(size, 20) + 8) : Math.min(size, 15) + 1;
   cam.z = clampZ(Math.min(W / span, availH / span, W >= 700 ? 40 : 96));
   cam.x = MAP_W / 2; cam.y = MAP_H / 2 + (BOT() - TOP()) / 2 / cam.z;
 }
@@ -56,7 +57,7 @@ function fitMap() {
 let camAnim = null;
 function glideToLand() {
   const from = { x: cam.x, y: cam.y, z: cam.z };
-  fitMap(); const to = { x: cam.x, y: cam.y, z: cam.z };
+  fitMap(true); const to = { x: cam.x, y: cam.y, z: cam.z };
   Object.assign(cam, from);
   camAnim = { from, to, t: 0 };
 }
@@ -355,7 +356,7 @@ function onTap(t, pt) {
     if (tool === 'bridge') {
       const me = S.at(w, t.x, t.y);
       const pair = me.partner || w.list.find(o => o.t === 'bridge' && o.partner === me);
-      if (pair) toast(`Bridges linked: items jump ${Math.abs(pair.x - me.x) + Math.abs(pair.y - me.y) - 1} tiles`, 'gold');
+      if (pair) { const n = Math.abs(pair.x - me.x) + Math.abs(pair.y - me.y) - 1; toast(`Bridges linked: items jump ${n} tile${n > 1 ? 's' : ''}`, 'gold'); }
       else toast('Now a second bridge facing the same way, 2–5 tiles ahead');
     }
   }
@@ -512,7 +513,7 @@ function machineStatus(m) {
   const r = RECIPES[m.r];
   const parts = Object.entries(r.in).map(([i, n]) => `${ITEMS[i].name} ${m.inb[i] || 0}/${n}`).join(', ');
   const per = 60 / (r.time / w.fx.mach) * r.out;
-  let st = m.busy ? 'Working' : m.out.length ? '<span style="color:#ff7a88">Output blocked</span>' : 'Waiting for parts';
+  let st = m.busy ? 'Working' : m.out.length ? '<span style="color:#ff7a88">Output blocked — the tile ahead is full or can\'t take it</span>' : 'Waiting for parts';
   const pass = m.pass && m.pass.length ? ` Passing on: ${[...new Set(m.pass)].map(i => ITEMS[i].name).join(', ')}.` : '';
   return `${st}. Makes <b>${fmt(per, 1)} ${ITEMS[m.r].name}/min</b> at full feed. Has: ${parts}.${pass}`;
 }
@@ -653,9 +654,10 @@ function stallTick() {
 }
 function nudgeText() {
   const how = 'place two facing the same way, up to 4 tiles apart, and items jump everything in between';
+  const full = 'A machine full of one part but missing another? Give the missing part its own belt into a free side, or put a <b>Sorter</b> in front to split it out.';
   return w.s.tech.bridge
-    ? `Tap a machine to see what it's waiting for. Boxed in? <b>Bridges</b> hop belts and rock: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`
-    : `Tap a machine to see what it's waiting for. Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`;
+    ? `Tap a machine to see what it's waiting for. ${full} Boxed in? <b>Bridges</b> hop belts and rock: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`
+    : `Tap a machine to see what it's waiting for. ${full} Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`;
 }
 let nudgeShown = -1, coachKind = 'tip';
 // A contract on pace for more than 10 more minutes gets one hint about scaling up.

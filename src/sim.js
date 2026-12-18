@@ -317,7 +317,7 @@ function give(w, x, y, item, dir) {
 function accept(w, t, item, dir) {
   switch (t.t) {
     case 'hub': sell(w, item); return true;
-    case 'belt': return beltAccept(t, item, dir);
+    case 'belt': return beltAccept(t, item, dir, w.s.time);
     case 'splitter': case 'sorter':
       if (dir !== t.d || t.buf.length >= 2) return false;
       t.buf.push(item); return true;
@@ -331,16 +331,19 @@ function accept(w, t, item, dir) {
   }
 }
 
-function beltAccept(b, item, dir) {
+function beltAccept(b, item, dir, now) {
   if (dir === ((b.d + 2) & 3)) return false;
   const its = b.items;
   if (dir === b.d || dir === b.curve) {
+    // a side feed that was just turned away gets the next gap (zipper merge), so it can't starve
+    if (b.sideWait !== undefined && now - b.sideWait < 0.15) return false;
     if (its.length && its[its.length - 1].p < GAP) return false;
     its.push({ i: item, p: 0 });
     return true;
   }
   // side-load at the middle
-  for (const o of its) if (Math.abs(o.p - 0.5) < GAP) return false;
+  for (const o of its) if (Math.abs(o.p - 0.5) < GAP) { b.sideWait = now; return false; }
+  b.sideWait = undefined;
   let k = 0;
   while (k < its.length && its[k].p > 0.5) k++;
   its.splice(k, 0, { i: item, p: 0.5 });

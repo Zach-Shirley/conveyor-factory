@@ -279,3 +279,21 @@ test('a belt feeding an exit bridge from the side cannot starve the hop', () => 
   }
   assert.ok(landed > 20, 'gears landed: ' + landed);
 });
+
+test('a side feed onto a saturated belt gets a fair share (zipper merge)', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tier = 3;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  let x = b.x0 + 1, y = b.y0 + 2;
+  while ([0, 1, 2, 3].some(k => S.at(w, x + k, y) || S.at(w, x + k, y - 1))) x++;
+  S.place(w, 'belt', x, y, 0); S.place(w, 'belt', x + 1, y, 0); S.place(w, 'belt', x + 2, y, 0); S.place(w, 'belt', x + 1, y - 1, 1);
+  const src = S.at(w, x, y), side = S.at(w, x + 1, y - 1), end = S.at(w, x + 2, y);
+  const got = { a: 0, b: 0 };
+  for (let i = 0; i < 3600; i++) {
+    if (!src.items.length || src.items[src.items.length - 1].p > 0.3) src.items.push({ i: 'plate_iron', p: 0 });
+    if (!side.items.length || side.items[side.items.length - 1].p > 0.3) side.items.push({ i: 'glass', p: 0 });
+    S.step(w, 1 / 60);
+    while (end.items.length && end.items[0].p > 0.9) { const o = end.items.shift(); got[o.i === 'glass' ? 'b' : 'a']++; }
+  }
+  assert.ok(got.b > got.a * 0.25, 'side share: ' + JSON.stringify(got));
+});

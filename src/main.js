@@ -537,8 +537,8 @@ function starvedMachine() {
     const have = Object.keys(r.in).filter(i => (m.inb[i] || 0) >= r.in[i]);
     const miss = Object.keys(r.in).filter(i => (m.inb[i] || 0) < r.in[i]);
     if (!have.length || !miss.length) continue;
-    const score = need[m.r] ? 2 : 1;
-    if (!best || score > best.score) best = { m, have, miss, score };
+    if (!need[m.r]) continue;  // only name a machine making what this contract wants
+    if (!best) best = { m, have, miss };
   }
   return best;
 }
@@ -680,14 +680,14 @@ function nudgeText() {
   const sm = starvedMachine();
   const lead = sm ? `Your <b>${ITEMS[sm.m.r].name}</b> ${MACHINES[sm.m.t].name.toLowerCase()} (outlined) has ${sm.have.map(i => ITEMS[i].name).join(' and ')} but is waiting for <b>${sm.miss.map(i => ITEMS[i].name).join(' and ')}</b>. ` : '';
   nudgeTile = sm ? [sm.m.x, sm.m.y] : null;
-  return lead + nudgeBody();
+  return lead + nudgeBody(!!sm);
 }
-function nudgeBody() {
-  const how = 'place two facing the same way, up to 4 tiles apart, and items jump everything in between';
-  const full = 'A machine full of one part but missing another? Give the missing part its own belt into a free side, or put a <b>Sorter</b> in front to split it out.';
-  return w.s.tech.bridge
-    ? `Tap a machine to see what it's waiting for. ${full} Boxed in? <b>Bridges</b> hop belts and rock: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`
-    : `Tap a machine to see what it's waiting for. ${full} Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`;
+function nudgeBody(named) {
+  const how = 'place two facing the same way, the second 2–5 tiles ahead, and items jump everything in between';
+  const full = named ? 'Give the missing part its own belt into a free side, or put a <b>Sorter</b> in front to split it out.'
+    : 'Tap a machine to see what it\'s waiting for. Full of one part but missing another? Give the missing part its own belt, or a <b>Sorter</b> to split it out.';
+  const br = w.s.tech.bridge ? `Boxed in? <b>Bridges</b> hop belts and rock: ${how}.` : `Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}.`;
+  return `${full} ${br} Removing refunds the full price.`;
 }
 let nudgeShown = -1, coachKind = 'tip', nudgeTile = null;
 // A contract on pace for more than 10 more minutes gets one hint about scaling up.

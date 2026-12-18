@@ -456,7 +456,7 @@ function completeContract(w) {
   if (c.map) s.mapI = Math.max(s.mapI, c.map);
   if (c.grant) { for (const t of c.grant) s.tech[t] = 1; recalc(w); }
   w.events.push({ e: 'contract', idx: s.ci, c });
-  s.ci++; s.cp = {};
+  s.ci++; s.cp = {}; s.cAt = s.time;   // when this contract began (game time), for the "slow going" hint
 }
 
 function bucket(w) {

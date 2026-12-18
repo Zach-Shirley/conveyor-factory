@@ -664,7 +664,7 @@ let nudgeShown = -1, coachKind = 'tip';
 let cStart = { ci: -1, t: 0 }, slowShown = -1;
 function slowEta() {
   const s = w.s;
-  if (cStart.ci !== s.ci) cStart = { ci: s.ci, t: s.time };
+  if (cStart.ci !== s.ci) cStart = { ci: s.ci, t: typeof s.cAt === 'number' && s.cAt <= s.time ? s.cAt : s.time };
   if (s.ci < 4 || s.tips['s' + s.ci]) return 0;
   if (slowShown === s.ci) return 1;            // once shown, it stays until dismissed
   if (s.time - cStart.t < 180) return 0;

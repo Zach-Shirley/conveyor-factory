@@ -234,3 +234,11 @@ test('mixed feed through a bridge: a full slot passes when another part waits be
   for (let i = 0; i < 900; i++) S.step(w, 1 / 60);
   assert.ok((A.inb.wire || 0) >= 1 || (w.s.stats.made.circuit || 0) > 0, 'wire got in: ' + JSON.stringify(A.inb));
 });
+
+test('contract start time is saved (slow-going hint survives a reload)', () => {
+  const s = S.newState(5); s.cash = 1e6;
+  const w = S.makeWorld(s);
+  w.s.time = 500; w.s.cp = { ore_iron: 20 }; S.settleContract(w);
+  assert.equal(w.s.ci, 1);
+  assert.equal(S.migrate(JSON.parse(S.serialize(w))).cAt, 500);
+});

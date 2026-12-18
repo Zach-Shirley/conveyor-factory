@@ -21,6 +21,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #btnTech.can::after { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--gold); margin-left:5px; vertical-align:middle; }
 
 #coach { position:fixed; left:8px; right:8px; top:calc(env(safe-area-inset-top) + 60px); max-width:520px; margin:0 auto; background:var(--panel); border:1px solid #7a2a38; border-left:4px solid var(--gold); border-radius:14px; padding:10px 12px 8px; z-index:6; box-shadow: 0 8px 30px #000a; }
+@media (min-width: 1000px) {
+  /* Desktop: the coach card sits in the left margin beside the land, not over its top rows. */
+  #coach { left:12px; right:auto; width:clamp(240px, 25vw, 300px); margin:0; top:calc(env(safe-area-inset-top) + 64px); }
+}
 #coach p { margin:0 0 6px; font-size:14px; line-height:1.38; }
 .coachRow { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 #coachOk { background:var(--red); border:0; border-radius:9px; padding:6px 14px; font-weight:700; }

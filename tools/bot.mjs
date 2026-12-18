@@ -409,3 +409,9 @@ if (process.env.MAP) {
   const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };
   for (let y = b.y0; y <= b.y1; y++) { let line = ''; for (let x = b.x0; x <= b.x1; x++) { const m = S.at(w, x, y); line += m ? (m.t === 'belt' ? '>v<^'[m.d] : (ch[m.t] || '?')) : (S.oreAt(w, x, y) ? '.' : ' '); } console.log(line); }
 }
+if (process.env.SAVE) {
+  // Write the bot's factory as a game save (for staged play-tests).
+  const fs = await import('node:fs');
+  s.tut = 99; for (let i = 0; i < s.ci; i++) s.tips[i] = 1;
+  fs.writeFileSync(process.env.SAVE, S.serialize(w));
+}

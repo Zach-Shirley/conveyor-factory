@@ -612,9 +612,37 @@ function tutTick(force) {
 }
 // After the tutorial, the coach shows each contract's tip once.
 let tipShown = -1;
+// A contract that hasn't moved for 2 game-minutes gets one gentle nudge (players box themselves in).
+let stall = { ci: -1, p: -1, t: 0 };
+const STALL_S = 120;
+function stallTick() {
+  const s = w.s;
+  const p = Object.values(s.cp).reduce((a, n) => a + n, 0);
+  if (stall.ci !== s.ci || stall.p !== p) stall = { ci: s.ci, p, t: s.time };
+  return s.ci >= 3 && !s.tips['n' + s.ci] && s.time - stall.t > STALL_S;
+}
+function nudgeText() {
+  const how = 'place two facing the same way, up to 4 tiles apart, and items jump everything in between';
+  return w.s.tech.bridge
+    ? `Tap a machine to see what it's waiting for. Boxed in? <b>Bridges</b> hop belts and rock: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`
+    : `Tap a machine to see what it's waiting for. Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`;
+}
+let nudgeShown = -1, coachKind = 'tip';
 function tipTick() {
   const s = w.s, c = contractAt(s.ci);
+  if (stallTick() && (!c.tip || s.tips[s.ci])) {
+    coachKind = 'nudge';
+    if (nudgeShown !== s.ci) {
+      nudgeShown = s.ci; tipShown = -1;
+      $('coachText').innerHTML = `<small style="color:var(--gold)">Stuck?</small> ${nudgeText()}`;
+      $('coachOk').hidden = false;
+    }
+    $('coachSkip').hidden = true;
+    $('coach').hidden = sheetKind !== null;
+    return;
+  }
   if (!c.tip || s.tips[s.ci]) { $('coach').hidden = true; return; }
+  coachKind = 'tip';
   if (tipShown !== s.ci) {
     tipShown = s.ci;
     $('coachText').innerHTML = `<small style="color:var(--gold)">Contract #${s.ci + 1} tip</small> ${c.tip}`;
@@ -624,7 +652,7 @@ function tipTick() {
   $('coach').hidden = sheetKind !== null;
 }
 $('coachOk').addEventListener('click', () => {
-  if (tutDone()) { w.s.tips[w.s.ci] = 1; $('coachSkip').hidden = false; tutTick(); save(); return; }
+  if (tutDone()) { w.s.tips[coachKind === 'nudge' ? 'n' + w.s.ci : w.s.ci] = 1; $('coachSkip').hidden = false; tutTick(); save(); return; }
   w.s.tut = TUT.length; tutTick(); save();
 });
 $('coachSkip').addEventListener('click', () => { w.s.tut = TUT.length; tutTick(); save(); toast('Tutorial skipped. Menu ☰ can replay it.'); });

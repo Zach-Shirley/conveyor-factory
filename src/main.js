@@ -330,6 +330,12 @@ function onTap(t, pt) {
   else {
     sfx.place();
     view.floaters.push({ x: t.x + 0.5, y: t.y, text: '-$' + fmt(S.costOf(w, tool)), age: 0, life: 0.9, color: '#ff9aa6' });
+    if (tool === 'bridge') {
+      const me = S.at(w, t.x, t.y);
+      const pair = me.partner || w.list.find(o => o.t === 'bridge' && o.partner === me);
+      if (pair) toast(`Bridges linked: items jump ${Math.abs(pair.x - me.x) + Math.abs(pair.y - me.y) - 1} tiles`, 'gold');
+      else toast('Now a second bridge facing the same way, 2–5 tiles ahead');
+    }
   }
 }
 
@@ -427,7 +433,7 @@ function openContracts() {
   unl.push('$' + fmt(c.reward));
   if (c.tier) unl.push(`Tier ${c.tier} tech`);
   if (c.map) unl.push(`land grows to ${MAP_SIZES[c.map]}×${MAP_SIZES[c.map]}`);
-  if (c.grant) unl.push(c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' free');
+  if (c.grant) unl.push(c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' tech free');
   h += `<p><b>Reward:</b> ${unl.join(' · ')}</p>`;
   if (c.tip) h += `<p style="border-left:3px solid var(--gold);padding-left:8px">${c.tip}</p>`;
   const next = contractAt(s.ci + 1);
@@ -628,6 +634,19 @@ function nudgeText() {
     : `Tap a machine to see what it's waiting for. Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`;
 }
 let nudgeShown = -1, coachKind = 'tip';
+// A contract on pace for more than 10 more minutes gets one hint about scaling up.
+let cStart = { ci: -1, t: 0 }, slowShown = -1;
+function slowEta() {
+  const s = w.s;
+  if (cStart.ci !== s.ci) cStart = { ci: s.ci, t: s.time };
+  if (s.ci < 4 || s.tips['s' + s.ci]) return 0;
+  if (slowShown === s.ci) return 1;            // once shown, it stays until dismissed
+  if (s.time - cStart.t < 180) return 0;
+  const c = contractAt(s.ci), r = S.rates(w, 30);
+  let eta = 0;
+  for (const [i, n] of Object.entries(c.needs)) { const left = n - (s.cp[i] || 0); if (left <= 0) continue; const rate = r.items[i] || 0; if (!rate) return 0; eta = Math.max(eta, left / rate); }
+  return eta > 600 ? eta : 0;
+}
 function tipTick() {
   const s = w.s, c = contractAt(s.ci);
   if (stallTick() && (!c.tip || s.tips[s.ci])) {
@@ -635,6 +654,18 @@ function tipTick() {
     if (nudgeShown !== s.ci) {
       nudgeShown = s.ci; tipShown = -1;
       $('coachText').innerHTML = `<small style="color:var(--gold)">Stuck?</small> ${nudgeText()}`;
+      $('coachOk').hidden = false;
+    }
+    $('coachSkip').hidden = true;
+    $('coach').hidden = sheetKind !== null;
+    return;
+  }
+  const eta = (!c.tip || s.tips[s.ci]) ? slowEta() : 0;
+  if (eta) {
+    coachKind = 'slow';
+    if (slowShown !== s.ci) {
+      slowShown = s.ci; tipShown = -1;
+      $('coachText').innerHTML = `<small style="color:var(--gold)">Slow going</small> At this pace contract #${s.ci + 1} needs about ${Math.round(eta / 60)} more minutes. Each machine only makes so much: feed a second one, or <b>Copy</b> a working line to double it. Tech upgrades speed everything up.`;
       $('coachOk').hidden = false;
     }
     $('coachSkip').hidden = true;
@@ -652,7 +683,7 @@ function tipTick() {
   $('coach').hidden = sheetKind !== null;
 }
 $('coachOk').addEventListener('click', () => {
-  if (tutDone()) { w.s.tips[coachKind === 'nudge' ? 'n' + w.s.ci : w.s.ci] = 1; $('coachSkip').hidden = false; tutTick(); save(); return; }
+  if (tutDone()) { w.s.tips[coachKind === 'nudge' ? 'n' + w.s.ci : coachKind === 'slow' ? 's' + w.s.ci : w.s.ci] = 1; $('coachSkip').hidden = false; tutTick(); save(); return; }
   w.s.tut = TUT.length; tutTick(); save();
 });
 $('coachSkip').addEventListener('click', () => { w.s.tut = TUT.length; tutTick(); save(); toast('Tutorial skipped. Menu ☰ can replay it.'); });
@@ -668,7 +699,7 @@ function handleEvents() {
       const bits = ['+$' + fmt(e.c.reward)];
       if (e.c.tier) bits.push(`Tier ${e.c.tier} tech open`);
       if (e.c.map) bits.push('more land');
-      if (e.c.grant) bits.push(e.c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' unlocked free');
+      if (e.c.grant) bits.push(e.c.grant.map(t => TECH.find(x => x.id === t).name).join(', ') + ' tech unlocked free');
       toast(`Contract #${e.idx + 1} done! ${bits.join(' · ')}`, 'gold');
       view.floaters.push({ x: C + 0.5, y: C - 1, text: '+$' + fmt(e.c.reward), age: 0, life: 1.8, color: '#ffe08a' });
     } else if (e.e === 'ach') {

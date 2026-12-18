@@ -263,9 +263,19 @@ export function place(w, t, x, y, d) {
 export function defaultRecipe(w, t) {
   if (t === 'smelter') return null; // smelters pick from input
   const last = w.s.lastRecipe[t];
-  if (last && RECIPES[last] && RECIPES[last].machine === t && recipeOpen(w, last)) return last;
+  const lastOk = last && RECIPES[last] && RECIPES[last].machine === t && recipeOpen(w, last);
+  // Keep the last recipe while it still feeds the current contract; otherwise offer what the contract wants.
+  const used = contractTree(w);
+  if (lastOk && (!used.size || used.has(last))) return last;
   const list = recipesFor(w, t);
-  return list.length ? list[0] : null;
+  const want = list.find(k => used.has(k));
+  return want || (lastOk ? last : list.length ? list[0] : null);
+}
+// Every item the current contract needs, and everything that goes into those.
+function contractTree(w) {
+  const out = new Set(), todo = Object.keys(contractAt(w.s.ci).needs);
+  while (todo.length) { const i = todo.pop(); if (out.has(i)) continue; out.add(i); const r = RECIPES[i]; if (r && r.in) todo.push(...Object.keys(r.in)); }
+  return out;
 }
 
 export function recipesFor(w, t) {

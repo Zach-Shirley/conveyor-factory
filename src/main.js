@@ -339,6 +339,17 @@ function onTap(t, pt) {
     return;
   }
   // machine tools
+  // a splitter, sorter or bridge dropped on a belt takes the belt's place, facing the way it ran
+  if (m && m.t === 'belt' && (tool === 'splitter' || tool === 'sorter' || tool === 'bridge')) {
+    const d = m.d;
+    S.remove(w, t.x, t.y);
+    const why = S.place(w, tool, t.x, t.y, d);
+    if (why) { S.place(w, 'belt', t.x, t.y, d); toast(why, 'bad'); sfx.bad(); return; }
+    sfx.place(); setRot(d);
+    toast(`${MACHINES[tool].name} put in the belt's place, facing the same way`, 'gold');
+    if (tool === 'sorter') { view.sel = { x: t.x, y: t.y }; openInspect(t.x, t.y); }
+    return;
+  }
   if (m) {
     if (m.t === tool) { S.rotate(w, t.x, t.y, rot); sfx.rotate(); return; }
     if (m.t !== 'hub') { view.sel = { x: m.x, y: m.y }; openInspect(m.x, m.y); }
@@ -505,7 +516,15 @@ function machineStatus(m) {
     const blocked = m.out.length >= 2;
     return `Mining <b>${ITEMS[o].name}</b>: ${fmt(rate * 60)}/min${blocked ? ' — <span style="color:#ff7a88">output blocked, connect a belt to its arrow</span>' : ''}`;
   }
-  if (m.t === 'belt') return `Carries ${fmt(w.beltSpeed * 4 * 60)} items/min. Holding ${m.items.length}.`;
+  if (m.t === 'belt') {
+    const head = m.items[0];
+    if (head && head.p >= 1) {
+      const a = S.at(w, m.x + S.DX[m.d], m.y + S.DY[m.d]);
+      const what = a ? (a.t === 'belt' ? 'the belt ahead is full' : `the ${MACHINES[a.t].name.toLowerCase()} ahead won't take it`) : 'nothing is ahead';
+      return `<span style="color:#ff7a88">Stopped: ${ITEMS[head.i].name} can't move on (${what}).</span> Nothing on this line reaches the Hub until that clears.`;
+    }
+    return `Carries ${fmt(w.beltSpeed * 4 * 60)} items/min. Holding ${m.items.length}.`;
+  }
   if (m.t === 'splitter') return 'Takes from behind; deals left, ahead, right in turn (skips blocked sides).';
   if (m.t === 'bridge') return m.partner ? `Entrance: hops items ${m.dist - 1} tiles to the bridge ahead.` : 'Exit (or unpaired): place another bridge facing the same way 2–5 tiles ahead to pair them.';
   if (m.t === 'sorter') return m.f ? `${ITEMS[m.f].name} goes left; everything else goes ahead.` : 'Pick the item to send left.';

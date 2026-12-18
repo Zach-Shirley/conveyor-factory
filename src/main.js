@@ -513,11 +513,35 @@ function machineStatus(m) {
   const r = RECIPES[m.r];
   const parts = Object.entries(r.in).map(([i, n]) => `${ITEMS[i].name} ${m.inb[i] || 0}/${n}`).join(', ');
   const per = 60 / (r.time / w.fx.mach) * r.out;
-  let st = m.busy ? 'Working' : m.out.length ? '<span style="color:#ff7a88">Output blocked — the tile ahead is full or can\'t take it</span>' : 'Waiting for parts';
+  let st = m.busy ? 'Working' : m.out.length ? `<span style="color:#ff7a88">Output blocked — ${blockedWhy(m)}</span>` : 'Waiting for parts';
   const pass = m.pass && m.pass.length ? ` Passing on: ${[...new Set(m.pass)].map(i => ITEMS[i].name).join(', ')}.` : '';
   return `${st}. Makes <b>${fmt(per, 1)} ${ITEMS[m.r].name}/min</b> at full feed. Has: ${parts}.${pass}`;
 }
 
+// Why a machine's output can't leave: name what fills the tile ahead.
+function blockedWhy(m) {
+  const a = S.at(w, m.x + S.DX[m.d], m.y + S.DY[m.d]);
+  if (!a) return 'nothing ahead takes it; belt its arrow side to the Hub';
+  const items = a.items ? a.items.map(o => o.i) : a.buf ? a.buf.map(o => o.i || o) : [];
+  if (!items.length) return 'the tile ahead can\'t take it';
+  const cnt = {}; for (const i of items) cnt[i] = (cnt[i] || 0) + 1;
+  const top = Object.keys(cnt).sort((p, q) => cnt[q] - cnt[p])[0];
+  return `the belt ahead is full of ${ITEMS[top].name}. Give this machine its own belt to the Hub, or bridge over that line`;
+}
+// A machine holding some parts but missing another: the likeliest reason a contract stalls.
+function starvedMachine() {
+  const need = contractAt(w.s.ci).needs; let best = null;
+  for (const m of w.list) {
+    if (!m.r || !m.inb || m.busy || m.t === 'smelter') continue;
+    const r = RECIPES[m.r]; if (!r || !r.in) continue;
+    const have = Object.keys(r.in).filter(i => (m.inb[i] || 0) >= r.in[i]);
+    const miss = Object.keys(r.in).filter(i => (m.inb[i] || 0) < r.in[i]);
+    if (!have.length || !miss.length) continue;
+    const score = need[m.r] ? 2 : 1;
+    if (!best || score > best.score) best = { m, have, miss, score };
+  }
+  return best;
+}
 function openInspect(x, y) {
   const m = S.at(w, x, y);
   if (!m || m.t === 'hub') return;
@@ -653,13 +677,19 @@ function stallTick() {
   return s.ci >= 3 && !s.tips['n' + s.ci] && s.time - stall.t > STALL_S;
 }
 function nudgeText() {
+  const sm = starvedMachine();
+  const lead = sm ? `Your <b>${ITEMS[sm.m.r].name}</b> ${MACHINES[sm.m.t].name.toLowerCase()} (outlined) has ${sm.have.map(i => ITEMS[i].name).join(' and ')} but is waiting for <b>${sm.miss.map(i => ITEMS[i].name).join(' and ')}</b>. ` : '';
+  nudgeTile = sm ? [sm.m.x, sm.m.y] : null;
+  return lead + nudgeBody();
+}
+function nudgeBody() {
   const how = 'place two facing the same way, up to 4 tiles apart, and items jump everything in between';
   const full = 'A machine full of one part but missing another? Give the missing part its own belt into a free side, or put a <b>Sorter</b> in front to split it out.';
   return w.s.tech.bridge
     ? `Tap a machine to see what it's waiting for. ${full} Boxed in? <b>Bridges</b> hop belts and rock: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`
     : `Tap a machine to see what it's waiting for. ${full} Boxed in by belts or rock? Buy the <b>Bridge</b> in Tech: ${how}. Removing a building refunds its full price, so rebuilding costs nothing.`;
 }
-let nudgeShown = -1, coachKind = 'tip';
+let nudgeShown = -1, coachKind = 'tip', nudgeTile = null;
 // A contract on pace for more than 10 more minutes gets one hint about scaling up.
 let cStart = { ci: -1, t: 0 }, slowShown = -1;
 function slowEta() {
@@ -684,6 +714,7 @@ function tipTick() {
     }
     $('coachSkip').hidden = true;
     $('coach').hidden = sheetKind !== null;
+    if (nudgeTile && !$('coach').hidden) view.hiTiles = [nudgeTile];
     return;
   }
   const eta = (!c.tip || s.tips[s.ci]) ? slowEta() : 0;

@@ -242,3 +242,40 @@ test('contract start time is saved (slow-going hint survives a reload)', () => {
   assert.equal(w.s.ci, 1);
   assert.equal(S.migrate(JSON.parse(S.serialize(w))).cAt, 500);
 });
+
+test('mixed feed through a bridge entrance fed from the side still lets the waiting part in', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tech.assembler = 1; s.tech.bridge = 1; s.tier = 3;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  let x = b.x0 + 1, y = b.y0 + 2;
+  while ([0, 1, 2, 3, 4, 5, 6].some(k => S.at(w, x + k, y) || S.at(w, x + k, y - 1))) x++;
+  S.place(w, 'belt', x + 1, y - 1, 1); S.place(w, 'bridge', x + 1, y, 0); S.place(w, 'bridge', x + 4, y, 0);
+  S.place(w, 'assembler', x + 5, y, 0); S.place(w, 'belt', x + 6, y, 0);
+  const A = S.at(w, x + 5, y); S.setRecipe(w, A, 'circuit');
+  A.inb = { plate_iron: 2 };
+  assert.equal(S.at(w, x + 1, y).partner, S.at(w, x + 4, y), 'bridges paired');
+  S.at(w, x + 4, y).buf = ['plate_iron', 'plate_iron', 'plate_iron', 'plate_iron'];
+  S.at(w, x + 1, y).buf = ['plate_iron', 'plate_iron'];
+  S.at(w, x + 1, y - 1).items = [{ i: 'wire', p: 0.5 }];
+  for (let i = 0; i < 900; i++) S.step(w, 1 / 60);
+  assert.ok((A.inb.wire || 0) >= 1 || (w.s.stats.made.circuit || 0) > 0, 'wire got in: ' + JSON.stringify(A.inb));
+});
+
+test('a belt feeding an exit bridge from the side cannot starve the hop', () => {
+  const s = S.newState(42); s.cash = 1e6; s.tech.bridge = 1; s.tier = 3;
+  const w = S.makeWorld(s);
+  const b = S.unlockedBounds(s.mapI);
+  let x = b.x0 + 1, y = b.y0 + 2;
+  while ([0, 1, 2, 3, 4, 5, 6].some(k => S.at(w, x + k, y) || S.at(w, x + k, y - 1))) x++;
+  S.place(w, 'bridge', x + 1, y, 0); S.place(w, 'bridge', x + 4, y, 0); S.place(w, 'belt', x + 4, y - 1, 1); S.place(w, 'belt', x + 5, y, 0);
+  const E = S.at(w, x + 1, y), X = S.at(w, x + 4, y), side = S.at(w, x + 4, y - 1), out = S.at(w, x + 5, y);
+  let landed = 0;
+  for (let i = 0; i < 3600; i++) {
+    if (E.buf.length < 4) E.buf.push('gear');
+    if (!side.items.length || side.items[side.items.length - 1].p > 0.3) side.items.push({ i: 'plate_iron', p: 0 });
+    S.step(w, 1 / 60);
+    landed += out.items.filter(o => o.i === 'gear' && !o.seen && (o.seen = 1)).length;
+    out.items.length = 0;
+  }
+  assert.ok(landed > 20, 'gears landed: ' + landed);
+});

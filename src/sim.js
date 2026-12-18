@@ -323,6 +323,8 @@ function accept(w, t, item, dir) {
       t.buf.push(item); return true;
     case 'bridge':
       if (dir === ((t.d + 2) & 3) || t.buf.length >= 4) return false;
+      // an exit bridge with a hop waiting to land keeps room for it, so a belt feeding it too can't starve the hop
+      if (t.hopWait && t.buf.length >= 2) return false;
       t.buf.push(item); return true;
     case 'extractor': return false;
     default: return machineAccept(w, t, item, dir);
@@ -381,10 +383,23 @@ function blocksOthers(w, m, rec, item, dir) {
       for (const i of b.buf) if (other(i)) return true;
       from = b.d;
     } else return false;
-    const p = at(w, b.x - DX[from], b.y - DY[from]);
-    b = p && (p.t === 'belt' ? p.d === from : (p.t === 'bridge' || p.t === 'splitter' || p.t === 'sorter') && p.d === from) ? p : null;
+    b = feederOf(w, b, from);
   }
   return false;
+}
+// What feeds node b: the tile straight behind (moving in `from`), or else a side neighbour aimed at it
+// (a bridge entrance or sorter fed from the side).
+const FEEDS = { belt: 1, bridge: 1, splitter: 1, sorter: 1 };
+function feederOf(w, b, from) {
+  const p = at(w, b.x - DX[from], b.y - DY[from]);
+  if (p && FEEDS[p.t] && p.d === from) return p;
+  if (b.t === 'belt') return null;
+  for (let k = 0; k < 4; k++) {
+    if (k === b.d || k === ((from + 2) & 3)) continue;
+    const q = at(w, b.x + DX[k], b.y + DY[k]);
+    if (q && FEEDS[q.t] && q.d === ((k + 2) & 3)) return q;
+  }
+  return null;
 }
 function machineAccept(w, m, item, dir) {
   if (dir === ((m.d + 2) & 3)) return false; // not through its output face
@@ -540,7 +555,10 @@ export function step(w, dt) {
             if (!last || last.t <= m.dist / bs - GAP / bs) m.fly.push({ i: m.buf.shift(), t: m.dist / bs });
           }
           for (const f of m.fly) f.t -= dt;
-          if (m.fly.length && m.fly[0].t <= 0 && m.partner.buf.length < 4) m.partner.buf.push(m.fly.shift().i);
+          if (m.fly.length && m.fly[0].t <= 0) {
+            if (m.partner.buf.length < 4) { m.partner.buf.push(m.fly.shift().i); m.partner.hopWait = false; }
+            else m.partner.hopWait = true;
+          }
         } else if (m.buf.length) {
           m.prog += bs * dt * 4;
           if (m.prog >= 1 && give(w, m.x + DX[m.d], m.y + DY[m.d], m.buf[0], m.d)) { m.buf.shift(); m.prog = 0; }

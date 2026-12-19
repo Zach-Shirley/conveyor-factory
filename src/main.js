@@ -281,6 +281,16 @@ function updatePlan() {
     return { x: p.x, y: p.y, t: 'belt', d: dirs[i] };
   }).filter(Boolean);
 }
+// Does anything besides the drag's previous tile push items into tile p?
+function fedFromElsewhere(p, prev) {
+  for (let k = 0; k < 4; k++) {
+    const x = p.x + S.DX[k], y = p.y + S.DY[k];
+    if (x === prev.x && y === prev.y) continue;
+    const n = S.at(w, x, y);
+    if (n && n.t !== 'hub' && n.d === ((k + 2) & 3)) return true;
+  }
+  return false;
+}
 function commitBelt(path) {
   view.plan = null;
   if (path.length === 1) {
@@ -294,7 +304,8 @@ function commitBelt(path) {
     const m = S.at(w, p.x, p.y);
     if (m && m.t === 'belt') {
       // Ending a drag on an existing belt joins it: keep its direction (unless it points back up the drag).
-      if (i === path.length - 1 && path.length > 1 && m.d !== ((dirs[i] + 2) & 3)) return;
+      // A loose belt end that nothing else feeds just turns to follow the drag.
+      if (i === path.length - 1 && path.length > 1 && m.d !== ((dirs[i] + 2) & 3) && fedFromElsewhere(p, path[i - 1])) return;
       if (m.d !== dirs[i]) S.rotate(w, p.x, p.y, dirs[i]);
       return;
     }
@@ -437,6 +448,10 @@ function openSheet(kind, html) {
   if (!sheetKind) sheetOpenedAt = performance.now();
   sheetKind = kind;
   $('sheetBody').innerHTML = html;
+  // the inspect card sits above the toolbar, so Rotate and the tools stay in reach
+  const peek = kind === 'inspect';
+  $('sheetWrap').classList.toggle('peek', peek);
+  if (peek) $('sheetWrap').style.bottom = $('bottom').offsetHeight + 'px'; else $('sheetWrap').style.bottom = '';
   $('sheetWrap').hidden = false;
   hydrateIcons($('sheetBody'));
 }

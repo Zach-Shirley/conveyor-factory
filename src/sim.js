@@ -268,7 +268,8 @@ export function defaultRecipe(w, t) {
   const used = contractTree(w);
   if (lastOk && (!used.size || used.has(last))) return last;
   const list = recipesFor(w, t);
-  const want = list.find(k => used.has(k));
+  const direct = contractAt(w.s.ci).needs;
+  const want = list.find(k => direct[k]) || list.find(k => used.has(k));
   return want || (lastOk ? last : list.length ? list[0] : null);
 }
 // Every item the current contract needs, and everything that goes into those.

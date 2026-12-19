@@ -478,6 +478,10 @@ function openContracts() {
     const have = Math.min(n, s.cp[i] || 0);
     h += `<div class="need">${icon(i)}<span>${ITEMS[i].name}</span><span class="bar"><i style="width:${100 * have / n}%"></i></span><span class="n">${fmt(have)} / ${fmt(n)}</span></div>`;
   }
+  // how each item is made, so no contract leaves the player guessing which machine to use
+  const how = Object.keys(c.needs).map(i => { const r = RECIPES[i]; if (!r || !r.in) return '';
+    return `<b>${ITEMS[i].name}</b>: ${Object.entries(r.in).map(([k, n]) => `${n} ${ITEMS[k].name.toLowerCase()}`).join(' + ')} in ${/^[AEIOU]/.test(MACHINES[r.machine].name) ? "an" : "a"} <b>${MACHINES[r.machine].name}</b>`; }).filter(Boolean);
+  if (how.length) h += `<p style="font-size:13px;color:var(--dim)">${how.join('<br>')}</p>`;
   const unl = [];
   unl.push('$' + fmt(c.reward));
   if (c.tier) unl.push(`Tier ${c.tier} tech`);

@@ -734,13 +734,23 @@ function slowEta() {
   const s = w.s;
   if (cStart.ci !== s.ci) cStart = { ci: s.ci, t: typeof s.cAt === 'number' && s.cAt <= s.time ? s.cAt : s.time };
   if (s.ci < 4 || s.tips['s' + s.ci]) return 0;
-  if (slowShown === s.ci) return 1;            // once shown, it stays until dismissed
+  if (slowShown === s.ci) return Math.max(1, contractEta()); // once shown, it stays until dismissed (estimate keeps updating)
   if (s.time - cStart.t < 180) return 0;
-  const c = contractAt(s.ci), r = S.rates(w, 30);
-  let eta = 0;
-  for (const [i, n] of Object.entries(c.needs)) { const left = n - (s.cp[i] || 0); if (left <= 0) continue; const rate = r.items[i] || 0; if (!rate) return 0; eta = Math.max(eta, left / rate); }
+  const eta = contractEta();
   return eta > 600 ? eta : 0;
 }
+function contractEta() {
+  const s = w.s, c = contractAt(s.ci), r = S.rates(w, 30);
+  let eta = 0;
+  for (const [i, n] of Object.entries(c.needs)) { const left = n - (s.cp[i] || 0); if (left <= 0) continue; const rate = r.items[i] || 0; if (!rate) return 0; eta = Math.max(eta, left / rate); }
+  return eta;
+}
+function slowText(eta) {
+  const m = Math.round(eta / 60);
+  const pace = eta > 1 ? `At this pace contract #${w.s.ci + 1} needs about ${m < 1 ? 'a minute' : m === 1 ? '1 more minute' : m + ' more minutes'}.` : `Nothing for contract #${w.s.ci + 1} is reaching the Hub right now.`;
+  return `<small style="color:var(--gold)">Slow going</small> ${pace} Each machine only makes so much: feed a second one, or <b>Copy</b> a working line to double it. Tech upgrades speed everything up.`;
+}
+let slowMsg = '';
 function tipTick() {
   const s = w.s, c = contractAt(s.ci);
   if (stallTick() && (!c.tip || s.tips[s.ci])) {
@@ -757,12 +767,11 @@ function tipTick() {
   }
   const eta = (!c.tip || s.tips[s.ci]) ? slowEta() : 0;
   if (eta) {
+    if (coachKind !== 'slow') slowMsg = '';
     coachKind = 'slow';
-    if (slowShown !== s.ci) {
-      slowShown = s.ci; tipShown = -1;
-      $('coachText').innerHTML = `<small style="color:var(--gold)">Slow going</small> At this pace contract #${s.ci + 1} needs about ${Math.round(eta / 60)} more minutes. Each machine only makes so much: feed a second one, or <b>Copy</b> a working line to double it. Tech upgrades speed everything up.`;
-      $('coachOk').hidden = false;
-    }
+    if (slowShown !== s.ci) { slowShown = s.ci; tipShown = -1; slowMsg = ''; $('coachOk').hidden = false; }
+    const msg = slowText(eta);
+    if (msg !== slowMsg) { slowMsg = msg; $('coachText').innerHTML = msg; }
     $('coachSkip').hidden = true;
     $('coach').hidden = sheetKind !== null;
     return;

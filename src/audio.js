@@ -2,7 +2,8 @@
 import { GAME_ID } from './data.js';
 const KEY = GAME_ID + '.muted';
 let ctx = null, master = null;
-export let muted = localStorage.getItem(KEY) === '1';
+export let muted = false;
+try { muted = localStorage.getItem(KEY) === '1'; } catch { /* storage blocked */ }
 
 export function unlock() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -11,7 +12,7 @@ export function unlock() {
     master = ctx.createGain(); master.gain.value = 0.35; master.connect(ctx.destination);
   } catch { ctx = null; }
 }
-export function setMuted(m) { muted = m; localStorage.setItem(KEY, m ? '1' : '0'); }
+export function setMuted(m) { muted = m; try { localStorage.setItem(KEY, m ? '1' : '0'); } catch { /* storage blocked */ } }
 
 function tone(f, dur, type = 'sine', vol = 0.3, slide = 0, delay = 0) {
   if (muted || !ctx) return;

@@ -868,8 +868,10 @@ function frame(now) {
 }
 
 // ---------- start ----------
-setInterval(() => { if (!skipSave) save(); }, 5000);
-window.addEventListener('pagehide', () => { if (!skipSave) save(); });
+// Hiding the tab saves once; saving again while hidden would move savedAt and lose the time away.
+const autosave = () => { if (!skipSave && !document.hidden) save(); };
+setInterval(autosave, 5000);
+window.addEventListener('pagehide', autosave);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !skipSave) save(); });
 
 function begin() {

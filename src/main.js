@@ -522,7 +522,7 @@ function updateRush() {
   const bar = chip.querySelector('.bar i'), tm = chip.querySelector('.tm');
   if (j) {
     const left = Math.max(0, j.end - w.s.time);
-    chip.querySelector('.n').textContent = `${fmt(j.have)}/${fmt(j.n)}`;
+    chip.querySelector('.n').textContent = `${fmt(j.have)}/${fmt(j.n)} ${ITEMS[j.i].name}`;
     bar.style.width = (100 * j.have / j.n).toFixed(1) + '%';
     tm.textContent = mmss(left); tm.classList.toggle('low', left < 30);
   } else if (!r.offers) { bar.style.width = (100 * od / OVERDRIVE_TIME).toFixed(1) + '%'; tm.textContent = mmss(od); }

@@ -19,7 +19,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #rushChip { flex:0 0 270px; flex-direction:row; align-items:center; gap:7px; height:38px; font-size:12px; border-color:#8a6a1c; background:#2a2012; }
 #rushChip[hidden] { display:none; }
 #rushChip canvas { width:22px; height:22px; flex:0 0 auto; }
-#rushChip .bar { flex:1; min-width:30px; }
+#rushChip .n { white-space:nowrap; } #rushChip .bar { flex:1; min-width:30px; }
 #rushChip .tm { color:var(--gold); font-variant-numeric: tabular-nums; font-weight:700; }
 #rushChip .tm.low { color:#ff8a96; }
 #rushChip .go { margin-left:auto; color:var(--gold); font-weight:700; }

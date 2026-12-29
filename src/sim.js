@@ -3,6 +3,7 @@ import {
   ITEMS, RECIPES, MACHINES, TECH, TECH_BY_ID, MAP_W, MAP_H, MAP_SIZES, PATCHES,
   ACHIEVEMENTS, CONTRACTS, contractAt, machineCost, BIOMES,
 } from './data.js';
+import { overdriveLeft, OVERDRIVE, rushTick, rushSold, cleanRush } from './rush.js';
 
 export const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
 export const SAVE_VERSION = 1;
@@ -26,6 +27,7 @@ export function newState(seed = (Math.random() * 1e9) | 0, biome = 'plains') {
     b: [],                    // buildings: [type, x, y, d, extra]
     stats: { delivered: 0, byItem: {}, made: {} },
     ach: {}, tut: 0, tips: {}, lastRecipe: {}, rates: {}, rateCash: 0,
+    rush: null,               // rush orders, see rush.js
     savedAt: Date.now(), paused: false,
   };
 }
@@ -163,6 +165,7 @@ export function migrate(raw) {
     if (c.grant) for (const t of c.grant) s.tech[t] = 1;
   }
   s.mapI = Math.min(Math.max(0, s.mapI | 0), MAP_SIZES.length - 1);
+  s.rush = cleanRush(s.rush);
   s.v = SAVE_VERSION;
   return s;
 }
@@ -176,6 +179,8 @@ export function computeFx(state) {
 
 export function recalc(w) {
   w.fx = computeFx(w.s);
+  w.fxBase = { ...w.fx };
+  if (overdriveLeft(w) > 0) for (const k of ['belt', 'ext', 'mach']) w.fx[k] *= OVERDRIVE;
   w.beltSpeed = BASE_BELT * w.fx.belt;
   w.counts = {};
   for (const m of w.list) w.counts[m.t] = (w.counts[m.t] || 0) + 1;
@@ -454,6 +459,8 @@ function sell(w, item) {
   const b = bucket(w);
   b.cash += v; b.n++; b.items[item] = (b.items[item] || 0) + 1;
   progressContract(w, item, 1);
+  const j = rushSold(w, item);
+  if (j) { if (j.od) recalc(w); w.events.push({ e: 'rush', k: 'done', job: j }); }
 }
 
 export function progressContract(w, item, n) {
@@ -584,7 +591,11 @@ export function step(w, dt) {
     }
   }
   w.achT += dt;
-  if (w.achT >= 1) { w.achT = 0; checkAchievements(w); }
+  if (w.achT >= 1) {
+    w.achT = 0; checkAchievements(w);
+    const k = rushTick(w, () => rates(w, 30).items);
+    if (k) { if (k === 'odEnd') recalc(w); w.events.push({ e: 'rush', k }); }
+  }
 }
 
 function stepBelt(w, b, adv) {
@@ -671,6 +682,7 @@ export function applyOffline(w, seconds) {
 // Snapshot recent rates into the save, for offline credit next time.
 export function snapshotRates(w) {
   if (w.s.time - w.t0 < 20) return;
+  if (w.s.rush && w.s.rush.od) return;   // an overdrive must not set the pay for time away
   const r = rates(w, 30);   // same window the top bar shows
   w.s.rates = r.items;
   w.s.rateCash = r.cash;

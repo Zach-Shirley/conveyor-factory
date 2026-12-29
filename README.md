@@ -4,6 +4,8 @@ A grid automation sim for phone and desktop. Mine ore, draw belts, smelt and ass
 
 A new factory starts on one of two lands: **Plains** (open ground) or **Canyon** (rock ridges you belt around or bridge over, with bigger ore patches).
 
+After the second contract, buyers offer **rush orders** beside the story: pick one of three jobs, each for something the contract doesn't need, and deliver it in time for cash or a two-minute overdrive. Missing one costs nothing.
+
 Play: https://zach-shirley.github.io/conveyor-factory/
 
 ## Controls

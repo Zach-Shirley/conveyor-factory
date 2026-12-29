@@ -3,6 +3,7 @@
 // for every action, like a person would. Usage: node tools/bot.mjs [minutes] [seed] [actionScale]
 import { ITEMS, RECIPES, MACHINES, TECH, MAP_W, MAP_H, contractAt } from '../src/data.js';
 import * as S from '../src/sim.js';
+import { takeRush, skipRush } from '../src/rush.js';
 
 const MINUTES = +(process.argv[2] || 30), SEED = +(process.argv[3] || 12345), ACT = +(process.argv[4] || 1);
 const T_MACHINE = 3 * ACT, T_BELT = 0.35 * ACT, T_THINK = 8 * ACT; // seconds of player time
@@ -310,7 +311,7 @@ function techFor(item) {
 
 // ---------- play ----------
 const minuteLog = [];
-let lastCi = 0;
+let lastCi = 0, rushSeen = 0, rushBuilt = 0;
 for (let t = 0; t < MINUTES * 60; t += 0.25) {
   S.step(w, 0.25);
   if (s.ci !== lastCi) { log.push(`#${s.ci} done at ${mmss(s.time)} (cash $${s.cash.toFixed(0)}, ${w.list.length} buildings)`); lastCi = s.ci; }
@@ -344,6 +345,11 @@ for (let t = 0; t < MINUTES * 60; t += 0.25) {
     for (const k of Object.keys(ITEMS)) { if (!canMake(k) || !oreSpare(k)) continue; const rr = RECIPES[k]; const rate = rr ? rr.out / rr.time : 0.5; const v = rate * ITEMS[k].value / estCost(k); if (v > bv) { bv = v; best = k; } }
     item = best || item;
   }
+  // RUSH=dear or RUSH=simple takes that rush order and builds one line for it; anything else turns them down
+  const rj = s.rush;
+  if (rj && rj.offers) { rushSeen++; if (process.env.RUSH) takeRush(w, process.env.RUSH === 'dear' ? 0 : rj.offers.length - 1); else skipRush(w); busy += T_THINK; continue; }
+  if (rj && rj.job && rushBuilt < 2 && (r.items[rj.job.i] || 0) * (rj.job.end - s.time) < rj.job.n - rj.job.have && s.cash >= estCost(rj.job.i)) { item = rj.job.i; rushBuilt++; }
+  if (rj && !rj.job) rushBuilt = 0;
   if (!item) continue;
   // Staging, the way a person builds a deep product: after the target failed to lay out in one
   // piece, first ship each missing part to the Hub on its own line, then turn those lines into it.
@@ -404,6 +410,7 @@ console.log(log.join('\n'));
 console.log(minuteLog.filter((_, i) => i % 5 === 4 || i < 5).join('\n'));
 const R = S.rates(w, 30);
 console.log(`end ${mmss(s.time)} contract #${s.ci + 1} cash $${s.cash.toFixed(0)} earned $${s.earned.toFixed(0)} income $${R.cash.toFixed(1)}/s modules ${modules} failed ${failed} bridges ${w.counts.bridge || 0} redirects ${redirects} staged ${stagedN} scrapped ${scrapped} rebuilds ${rebuilds} tech ${Object.keys(s.tech).join(',')}`);
+console.log(`rush orders offered ${rushSeen}, finished ${s.rush ? s.rush.done : 0}`);
 console.log('made', JSON.stringify(s.stats.made));
 if (process.env.MAP) {
   const b = S.unlockedBounds(s.mapI); const ch = { belt: '>v<^', extractor: 'E', smelter: 'S', assembler: 'A', forge: 'F', splitter: 'P', hub: 'H' };

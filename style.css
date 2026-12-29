@@ -15,6 +15,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar { display:block; height:5px; background:#3a1d24; border-radius:4px; overflow:hidden; }
 .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg, var(--red), var(--gold)); transition: width .3s; }
 .tbtns { display:flex; gap:5px; }
+/* rush orders: a second chip in the bar; on narrow screens it takes its own row */
+#rushChip { flex:0 0 270px; flex-direction:row; align-items:center; gap:7px; height:38px; font-size:12px; border-color:#8a6a1c; background:#2a2012; }
+#rushChip[hidden] { display:none; }
+#rushChip canvas { width:22px; height:22px; flex:0 0 auto; }
+#rushChip .bar { flex:1; min-width:30px; }
+#rushChip .tm { color:var(--gold); font-variant-numeric: tabular-nums; font-weight:700; }
+#rushChip .tm.low { color:#ff8a96; }
+#rushChip .go { margin-left:auto; color:var(--gold); font-weight:700; }
+#rushChip.new { animation: hi 1.2s ease-in-out 5; }
+.rush { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin:10px 0; }
+.rush .card { align-items:flex-start; gap:6px; padding:11px; border-color:#8a6a1c; background:#231a10; }
+.rush .card:hover { background:#33250f; }
+.rush .card > canvas { width:40px; height:40px; }
+.rush .big { font-size:16px; font-weight:800; }
+.rush .prize { color:var(--gold); font-weight:800; font-size:15px; margin-top:auto; }
+.rush .od { color:#7fe3ff; font-weight:700; font-size:12.5px; }
+.rush .ins { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:12.5px; color:var(--dim); }
+.rush .ins canvas { width:18px; height:18px; }
 .ib { min-width:38px; height:38px; padding:0 8px; border-radius:11px; border:1px solid #4d1f2a; background:#24141a; font-size:14px; font-weight:600; }
 .ib.on { background: var(--red); border-color: var(--red2); }
 #btnTech { background:linear-gradient(#8b1e30, #5b1220); border-color:#c23048; }
@@ -112,4 +130,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 420px) {
   .ib { min-width:34px; height:36px; padding:0 6px; font-size:13px; }
   #money { min-width:64px; } #cash { font-size:17px; }
+}
+@media (max-width: 720px) {
+  #top { flex-wrap:wrap; }
+  #rushChip { order:9; flex:1 0 100%; height:32px; }
+  body.rushing #coach { top:calc(env(safe-area-inset-top) + 98px); }
+  body.rushing #pausedBanner { top:calc(env(safe-area-inset-top) + 100px); }
 }

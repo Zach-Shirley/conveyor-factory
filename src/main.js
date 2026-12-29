@@ -2,6 +2,7 @@ import {
   GAME_ID, BIOMES, ITEMS, RECIPES, MACHINES, TOOL_ORDER, TECH, ACHIEVEMENTS, CONTRACTS, MAP_SIZES, MAP_W, MAP_H, contractAt,
 } from './data.js';
 import * as S from './sim.js';
+import { takeRush, skipRush, overdriveLeft, OVERDRIVE, OVERDRIVE_TIME } from './rush.js';
 import { render, drawMachine, itemSprite } from './render.js';
 import { sfx, unlock, muted, setMuted } from './audio.js';
 import { fmt, fmtTime } from './fmt.js';
@@ -428,6 +429,7 @@ function updateTop() {
   const first = Object.entries(c.needs).map(([i, n]) => `${fmt(w.s.cp[i] || 0)}/${fmt(n)} ${ITEMS[i].name}`).join(' · ');
   $('cTitle').textContent = `#${w.s.ci + 1} ${first}`;
   $('cBar').style.width = (100 * have / need).toFixed(1) + '%';
+  updateRush();
   $('btnTech').classList.toggle('can', TECH.some(t => S.techState(w, t) === 'buy'));
   refreshTools();
 }
@@ -499,6 +501,51 @@ function openContracts() {
   h += `<div class="stat"><span>Tech tier</span><b>${s.tier}</b></div><div class="stat"><span>Land</span><b>${MAP_SIZES[s.mapI]}×${MAP_SIZES[s.mapI]}</b></div>`;
   openSheet('contracts', h);
 }
+
+// ---------- rush orders ----------
+const mmss = (t) => { t = Math.ceil(t); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+let rushKey = '';
+function updateRush() {
+  const r = w.s.rush, chip = $('rushChip'), od = overdriveLeft(w), j = r && r.job;
+  const show = !!r && tutDone() && (!!j || !!r.offers || od > 0);
+  chip.hidden = !show; document.body.classList.toggle('rushing', show);
+  if (!show) { rushKey = ''; return; }
+  const key = j ? 'job' + j.i + j.n : r.offers ? 'offer' + r.offers.map(o => o.i + o.n).join() : 'od';
+  if (key !== rushKey) {
+    rushKey = key;
+    chip.innerHTML = j ? `${icon(j.i)}<span class="n"></span><span class="bar"><i></i></span><span class="tm"></span>`
+      : r.offers ? `${r.offers.map(o => icon(o.i)).join('')}<span class="go">Pick a rush order</span>`
+      : '<span>⚡ Overdrive</span><span class="bar"><i></i></span><span class="tm"></span>';
+    hydrateIcons(chip);
+    chip.classList.toggle('new', !j && !!r.offers);
+  }
+  const bar = chip.querySelector('.bar i'), tm = chip.querySelector('.tm');
+  if (j) {
+    const left = Math.max(0, j.end - w.s.time);
+    chip.querySelector('.n').textContent = `${fmt(j.have)}/${fmt(j.n)}`;
+    bar.style.width = (100 * j.have / j.n).toFixed(1) + '%';
+    tm.textContent = mmss(left); tm.classList.toggle('low', left < 30);
+  } else if (!r.offers) { bar.style.width = (100 * od / OVERDRIVE_TIME).toFixed(1) + '%'; tm.textContent = mmss(od); }
+}
+function madeFrom(i) {
+  const r = RECIPES[i];
+  if (!r) return 'Straight from the drills';
+  return `${Object.entries(r.in).map(([k, n]) => `${n} ${icon(k, 20)}`).join(' + ')} in ${/^[AEIOU]/.test(MACHINES[r.machine].name) ? 'an' : 'a'} ${MACHINES[r.machine].name}`;
+}
+function openRush() {
+  const r = w.s.rush; if (!r) return;
+  if (r.job) {
+    const j = r.job;
+    openSheet('rush', `<h2>Rush order</h2><div class="need">${icon(j.i)}<span>${ITEMS[j.i].name}</span><span class="bar"><i style="width:${100 * j.have / j.n}%"></i></span><span class="n">${fmt(j.have)} / ${fmt(j.n)}</span></div>
+    <div class="rush"><div class="ins">${madeFrom(j.i)}</div></div><p>Deliver them to the Hub within <b>${mmss(Math.max(0, j.end - w.s.time))}</b> for <b style="color:var(--gold)">$${fmt(j.cash)}</b>${j.od ? ' and an overdrive' : ''}. If time runs out you lose nothing: everything you delivered was sold as usual.</p>`);
+  } else if (r.offers) {
+    const per = S.rates(w, 30).items;
+    openSheet('rush', `<h2>Rush orders</h2><p>Pick one. The clock starts when you do.</p><div class="rush">${r.offers.map((o, k) => `<button class="card" data-k="${k}">${icon(o.i, 40)}<span class="big">${fmt(o.n)} ${ITEMS[o.i].name}</span><span class="ins">${madeFrom(o.i)}</span><span class="d">In ${mmss(o.secs)}: ${fmt(Math.ceil(o.n / o.secs * 60))} a minute. You deliver ${fmt((per[o.i] || 0) * 60)} now.</span><span class="prize">$${fmt(o.cash)}</span>${o.od ? `<span class="od">⚡ and everything runs ${Math.round((OVERDRIVE - 1) * 100)}% faster for ${OVERDRIVE_TIME / 60} minutes</span>` : ''}</button>`).join('')}</div><div class="btnrow"><button class="btn" id="rushSkip">None of these</button></div>`);
+    for (const b of $('sheetBody').querySelectorAll('[data-k]')) b.addEventListener('click', () => { if (takeRush(w, +b.dataset.k)) { sfx.buy(); closeSheet(); updateRush(); save(); } });
+    $('rushSkip').addEventListener('click', () => { skipRush(w); closeSheet(); updateRush(); save(); toast('New orders come in a minute or so.'); });
+  }
+}
+$('rushChip').addEventListener('click', openRush);
 
 function openTech() {
   const s = w.s;
@@ -809,6 +856,12 @@ function handleEvents() {
     } else if (e.e === 'ach') {
       const a = ACHIEVEMENTS.find(x => x.id === e.id);
       if (a) { toast(`★ ${a.name} — ${a.desc}`, 'gold'); sfx.ach(); }
+    } else if (e.e === 'rush') {
+      if (e.k === 'done') {
+        sfx.contract();
+        toast(`Rush order done! +$${fmt(e.job.cash)}${e.job.od ? ' · ⚡ overdrive' : ''}`, 'gold');
+        view.floaters.push({ x: C + 0.5, y: C - 1, text: '+$' + fmt(e.job.cash), age: 0, life: 1.8, color: '#ffe08a' });
+      } else if (e.k === 'late') toast('The rush order ran out of time. What you delivered was still sold.');
     } else if (e.e === 'tech') {
       toast(`Researched ${TECH.find(t => t.id === e.id).name}`, 'gold');
     }

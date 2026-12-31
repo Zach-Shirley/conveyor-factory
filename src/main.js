@@ -443,6 +443,7 @@ function updateTop() {
 // ---------- toasts / hints ----------
 function toast(text, kind = '') {
   const d = document.createElement('div'); d.className = 'toast ' + kind; d.textContent = text;
+  for (const o of [...$('toasts').children]) if (o.textContent === text) o.remove();   // the same words never pile up
   $('toasts').append(d);
   while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
   setTimeout(() => d.remove(), kind === 'gold' ? 3800 : 2200);
@@ -960,7 +961,7 @@ if (!fresh) { $('btnPlay').textContent = 'Continue'; }
 else {
   // New factory: pick a starting land.
   $('btnPlay').hidden = true;
-  const box = $('biomes'); box.hidden = false;
+  const box = $('biomes'); box.hidden = false; $('startLine').textContent = 'Dig, melt, build and sell. Pick a map to start:';
   box.innerHTML = Object.entries(BIOMES).map(([id, b]) => `<button class="biome" data-biome="${id}"><canvas width="96" height="96"></canvas><b>${b.name}</b><small>${b.desc}</small></button>`).join('');
   for (const el of box.querySelectorAll('.biome')) {
     const id = el.dataset.biome;

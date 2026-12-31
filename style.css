@@ -150,3 +150,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #coach { left:8px; right:auto; width:min(260px, 36vw); margin:0; top:calc(env(safe-area-inset-top) + 58px); }
   #toasts { left:auto; right:8px; transform:none; align-items:flex-end; width:min(260px, 36vw); }
 }
+.hint.mouse { display:none; }
+@media (hover: hover) and (pointer: fine) { .hint.mouse { display:block; } .hint.touch { display:none; } }
+/* big screens: words large enough to read from a desk */
+@media (min-width: 1000px) and (min-height: 600px) {
+  .tool { width:78px; height:76px; } .tool canvas { width:38px; height:38px; } .tool small { font-size:13px; } .tool .cost { font-size:13px; } #btnRotate small { font-size:13px; }
+  #coach.lesson p { font-size:19px; } #coach p { font-size:16px; } .link { font-size:14px; } .chip span#cTitle { font-size:15px; }
+  .startCard h1 { font-size:56px; } .startCard p { font-size:18px; } .startCard .hint { font-size:15px; }
+  .biome { width:200px; } .biome canvas { width:144px; height:144px; } .biome b { font-size:22px; } .biome small { font-size:15px; }
+}

@@ -157,8 +157,8 @@ export function contractAt(idx) {
 // Starting lands. Plains is the original open map; Canyon turns the ore layout a quarter turn,
 // grows each patch a little and lays rock ridges you must belt around (or bridge over).
 export const BIOMES = {
-  plains: { name: 'Plains', desc: 'Open ground. The classic start.' },
-  canyon: { name: 'Canyon', desc: 'Rock ridges to route around, richer ore. Bridges (Tech) hop the rock.' },
+  plains: { name: 'Plains', desc: 'Open ground. Start here!' },
+  canyon: { name: 'Canyon', desc: 'Rock ridges to route around, richer ore. Harder.' },
 };
 
 // Patches: [dx, dy, radius, ore, mapIndex]. Relative to map centre.

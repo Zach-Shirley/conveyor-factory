@@ -426,8 +426,14 @@ function updateTop() {
   const c = contractAt(w.s.ci);
   let have = 0, need = 0;
   for (const [i, n] of Object.entries(c.needs)) { have += Math.min(n, w.s.cp[i] || 0); need += n; }
-  const first = Object.entries(c.needs).map(([i, n]) => `${fmt(w.s.cp[i] || 0)}/${fmt(n)} ${ITEMS[i].name}`).join(' · ');
-  $('cTitle').textContent = `#${w.s.ci + 1} ${first}`;
+  // each item: its picture, count and name; built once per contract, then only the counts change
+  const el = $('cTitle'), list = Object.entries(c.needs), key = w.s.ci + ':' + list.join();
+  if (el.dataset.key !== key) {
+    el.dataset.key = key; el.classList.toggle('two', list.length > 1);
+    el.innerHTML = `<i class="num">#${w.s.ci + 1}</i>` + list.map(([i]) => `<span class="want">${icon(i, 16)}<b></b> <em>${ITEMS[i].name}</em></span>`).join('');
+    hydrateIcons(el);
+  }
+  el.querySelectorAll('.want b').forEach((b, k) => { const [i, n] = list[k], t = `${fmt(w.s.cp[i] || 0)}/${fmt(n)}`; if (b.textContent !== t) b.textContent = t; });
   $('cBar').style.width = (100 * have / need).toFixed(1) + '%';
   updateRush();
   $('btnTech').classList.toggle('can', TECH.some(t => S.techState(w, t) === 'buy'));

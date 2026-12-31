@@ -314,6 +314,15 @@ export function remove(w, x, y) {
   return true;
 }
 
+// Put a machine where a belt is, facing the way the belt ran. Returns '' if ok, else the reason (and the belt stays).
+export function replaceBelt(w, t, x, y) {
+  const d = at(w, x, y).d;
+  remove(w, x, y);
+  const why = place(w, t, x, y, d);
+  if (why) place(w, 'belt', x, y, d);
+  return why;
+}
+
 export function rotate(w, x, y, dir) {
   const m = at(w, x, y);
   if (!m || m.t === 'hub') return false;

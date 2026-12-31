@@ -11,6 +11,8 @@ Play: https://zach-shirley.github.io/conveyor-factory/
 ## Controls
 - Tap a tool, tap a tile to place. ⟳ Rotate sets the output arrow.
 - Belt tool: drag to draw a line; it follows your finger round corners.
+- Drop a machine on a belt and it takes the belt's place, facing the same way.
+- The tutorial shows the first moves as see-through pieces on the map (`src/guide.js`).
 - Hand: tap a machine to inspect it, pick a recipe, rotate or remove it. Drag to move the map; pinch to zoom.
 - Desktop: wheel zoom, right-drag pan, keys 1–9 tools, R rotate, X remove, Q pick the building under the cursor, B copy/paste, T tech, C contracts, P pause, M mute.
 - Copy & paste: pick Copy, drag a box over machines, then tap where the copy goes (tap the same spot again to build; mouse builds on click). Rotate turns the blueprint. Recipes and sorter choices come along.

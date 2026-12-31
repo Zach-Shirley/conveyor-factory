@@ -262,6 +262,22 @@ export function render(g, W, H, w, cam, view) {
     for (const [tx, ty] of view.hiTiles) g.strokeRect(sx(tx) + 2, sy(ty) + 2, z - 4, z - 4);
   }
 
+  // the lesson's see-through piece, or the belt path to trace with a finger running along it
+  if (view.guide) {
+    const gd = view.guide, t = performance.now(), pulse = 0.5 + 0.5 * Math.sin(t / 250);
+    const parts = gd.belts || [gd.part];
+    g.globalAlpha = 0.45 + 0.3 * pulse;
+    for (const p of parts) drawMachine(g, p.t, sx(p.x), sy(p.y), z, p.d, { phase: (t / 600) % 1 });
+    g.globalAlpha = 1;
+    g.strokeStyle = `rgba(255,214,90,${0.5 + pulse * 0.5})`; g.lineWidth = 2 + pulse * 2;
+    if (gd.belts) {
+      const pts = [gd.from, ...gd.belts.map(b => [b.x, b.y]), gd.to].map(([x, y]) => [sx(x) + z / 2, sy(y) + z / 2]);
+      g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+      const n = pts.length - 1, u = Math.min(n, (t / 260) % (n + 3)), i = Math.min(n - 1, Math.floor(u)), f = u - i;
+      g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f, Math.max(7, z * 0.24), 0, 7); g.fill(); g.stroke();
+    } else g.strokeRect(sx(gd.part.x) + 1, sy(gd.part.y) + 1, z - 2, z - 2);
+  }
+
   // hub
   const hx = sx(w.hub.x), hy = sy(w.hub.y), hs = (HUB_R * 2 + 1) * z;
   if (hx + hs > 0 && hy + hs > 0 && hx < W && hy < H) {

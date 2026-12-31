@@ -6,6 +6,7 @@ import { takeRush, skipRush, overdriveLeft, OVERDRIVE, OVERDRIVE_TIME } from './
 import { render, drawMachine, itemSprite } from './render.js';
 import { sfx, unlock, muted, setMuted } from './audio.js';
 import { fmt, fmtTime } from './fmt.js';
+import { finishLine, newExtractor, smelterSpot } from './guide.js';
 
 const SAVE_KEY = GAME_ID + '.save';
 const $ = (id) => document.getElementById(id);
@@ -351,14 +352,13 @@ function onTap(t, pt) {
     return;
   }
   // machine tools
-  // a splitter, sorter or bridge dropped on a belt takes the belt's place, facing the way it ran
-  if (m && m.t === 'belt' && (tool === 'splitter' || tool === 'sorter' || tool === 'bridge')) {
+  // any machine but an extractor dropped on a belt takes the belt's place, facing the way it ran
+  if (m && m.t === 'belt' && tool !== 'extractor') {
     const d = m.d;
-    S.remove(w, t.x, t.y);
-    const why = S.place(w, tool, t.x, t.y, d);
-    if (why) { S.place(w, 'belt', t.x, t.y, d); toast(why, 'bad'); sfx.bad(); return; }
+    const why = S.replaceBelt(w, tool, t.x, t.y);
+    if (why) { toast(why, 'bad'); sfx.bad(); return; }
     sfx.place(); setRot(d);
-    toast(`${MACHINES[tool].name} put in the belt's place, facing the same way`, 'gold');
+    if (tutDone()) toast(`${MACHINES[tool].name} put in the belt's place, facing the same way`, 'gold');
     if (tool === 'sorter') { view.sel = { x: t.x, y: t.y }; openInspect(t.x, t.y); }
     return;
   }
@@ -716,42 +716,58 @@ function nearOre(type, max = 6) {
   return out.slice(0, 40);
 }
 const cnt = (t) => w.counts[t] || 0;
+// Few words: while the first line is built, see-through pieces on the map show the move (guide.js).
+// The help fades: copper, bricks and gears are left to the player. Same eleven steps as older saves.
+const pic = (...ids) => ids.map(i => i === '>' ? '<i class="arrow">➜</i>' : icon(i, 20)).join('');
+const IRON = 'ore_iron';
+const ironLine = () => finishLine(w, IRON) || (cnt('extractor') < 3 ? newExtractor(w, IRON) : null);
 const TUT = [
-  { text: 'Welcome! The red <b>HUB</b> buys anything you deliver. Tap the <b>Extractor</b> tool below.', hi: 'extractor', done: () => tool === 'extractor' || cnt('extractor') > 0 },
-  { text: 'Tap a glowing <b>iron patch</b> (grey dots). The white arrow is where ore comes out — point it toward the Hub with <b>⟳ Rotate</b> first.', tiles: () => nearOre('ore_iron'), hi: 'btnRotate', done: () => cnt('extractor') > 0 },
-  { text: 'Pick the <b>Belt</b> tool and <b>drag</b> a line from the extractor’s arrow into the Hub.', hi: 'belt', done: () => w.s.stats.delivered > 0 },
-  { text: 'Ka-ching! Iron ore sells for $1. Add <b>two more extractors</b> on iron and belt them in. A belt joining another from the side merges into it.', tiles: () => nearOre('ore_iron'), hi: 'extractor', done: () => cnt('extractor') >= 3 },
-  { text: '<b>Contract #1</b>: deliver 20 iron ore. Watch the bar at the top — tap it any time for details.', hi: 'contractChip', done: () => w.s.ci >= 1 },
-  { text: 'Contract paid, and Tier 1 tech is open. Tap <b>Tech</b> and buy the <b>Smelter</b>.', hi: 'btnTech', done: () => !!w.s.tech.smelter },
-  { text: 'Put a <b>Smelter</b> on your iron line (belt → smelter → belt → Hub). Ore in, <b>iron plates</b> out — worth 3× as much.', hi: 'smelter', done: () => (w.s.stats.byItem.plate_iron || 0) > 0 },
-  { text: 'Contract #2 wants 30 plates. One smelter keeps up with about one extractor, so add more smelters (a <b>Splitter</b> in Tech helps share a belt).', done: () => w.s.ci >= 2 },
-  { text: 'Next: <b>copper plates</b> (orange patch) and <b>bricks</b> (beige stone; 2 stone per brick). Build a line for each.', tiles: () => nearOre('ore_copper').concat(nearOre('stone')), done: () => w.s.ci >= 3 },
-  { text: 'Your land grew and Tier 2 is open. Buy the <b>Assembler</b>, place it, tap it with ✋ and set it to <b>Gear</b> (2 iron plates each).', hi: 'btnTech', done: () => (w.s.stats.made.gear || 0) > 0 },
-  { text: 'You’ve got it! Contracts unlock tiers and land; Tech spends your earnings. Your factory keeps running (slower) while you’re away. Aim for the space station.', ok: true, done: () => false },
+  { text: () => 'Dig up iron. Tap <b>Extractor</b>.', guide: () => newExtractor(w, IRON), hi: 'extractor', done: () => tool === 'extractor' || cnt('extractor') > 0 },
+  { text: () => 'Tap the <b>glowing spot</b>.', guide: () => newExtractor(w, IRON), hi: 'extractor', done: () => cnt('extractor') > 0 },
+  { text: (g) => g && g.kind === 'turn' ? 'The arrow is where ore comes out. Tap to <b>turn</b> it.' : !g ? 'Here it comes…' : tool === 'belt' ? '<b>Drag</b> along the glowing path.' : 'Now pick <b>Belt</b>.',
+    guide: () => finishLine(w, IRON), done: () => w.s.stats.delivered > 0 },
+  { text: (g) => g && g.kind === 'belt' ? 'Join it to the line.' : `${pic(IRON)} $1 each! Dig up more: <b>${Math.min(3, cnt('extractor'))}/3</b>`, guide: ironLine, done: () => w.s.ci >= 1 || (cnt('extractor') >= 3 && !finishLine(w, IRON)) },
+  { text: () => `Fill the <b>order</b> at the top. ${pic(IRON)}`, hi: 'contractChip', done: () => w.s.ci >= 1 },
+  { text: () => 'Paid! Open <b>Tech</b> and buy the <b>Smelter</b>.', hi: 'btnTech', done: () => !!w.s.tech.smelter },
+  { text: () => `${pic(IRON, '>', 'plate_iron')} Drop a <b>Smelter</b> on the belt.`, guide: () => smelterSpot(w, IRON), hi: 'smelter', done: () => (w.s.stats.byItem.plate_iron || 0) > 0 },
+  { text: (g) => `${pic('plate_iron')} Plates pay triple!${g ? ' Ore is piling up: add a <b>Smelter</b>.' : ' Fill the order.'}`, guide: () => smelterSpot(w, IRON), hi: 'smelter', done: () => w.s.ci >= 2 },
+  { text: () => `Your turn! Make <b>copper plates</b> and <b>bricks</b>.<br>${pic('ore_copper', '>', 'plate_copper')} &nbsp; ${pic('stone', '>', 'brick')}`, tiles: () => nearOre('ore_copper').concat(nearOre('stone')), done: () => w.s.ci >= 3 },
+  { text: () => `${pic('plate_iron', 'plate_iron', '>', 'gear')} Buy the <b>Assembler</b>, place it, tap it with ✋ and pick <b>Gear</b>.`, hi: 'btnTech', done: () => (w.s.stats.made.gear || 0) > 0 },
+  { text: () => `${pic('station')} Orders bring land and new machines. Reach the <b>space station</b>!`, ok: true, done: () => false },
 ];
 function tutDone() { return w.s.tut >= TUT.length; }
-let tutShown = -1;
+let tutShown = -1, tutText = '', guideKey = '';
 let tutShownAt = 0;
 function tutTick(force) {
   const s = w.s;
   for (const el of document.querySelectorAll('.hi')) el.classList.remove('hi');
-  view.hiTiles = null;
+  view.hiTiles = null; view.guide = null;
+  $('coach').classList.toggle('lesson', !tutDone());
   if (tutDone()) { tipTick(); return; }
   while (s.tut < TUT.length && TUT[s.tut].done()) s.tut++;
+  $('coach').classList.toggle('lesson', !tutDone());
   if (tutDone()) { tipTick(); return; }
   const st = TUT[s.tut];
   $('coachSkip').hidden = false;
   // the closing card steps aside by itself after a while, so it never sits on the map for good
   if (st.ok && s.tut === TUT.length - 1 && tutShown === s.tut && s.time - tutShownAt > 25) { s.tut = TUT.length; save(); return tutTick(); }
-  if (tutShown !== s.tut || force) {
+  const guide = st.guide ? st.guide() : null, cost = guide && guide.part && guide.kind !== 'turn' ? S.costOf(w, guide.part.t) : 0;
+  const text = st.text(guide) + (cost > s.cash ? `<br><small>Saving up: $${fmt(s.cash)} of $${fmt(cost)}</small>` : '');
+  if (tutShown !== s.tut || force || text !== tutText) {
     if (tutShown !== s.tut) tutShownAt = s.time;
-    tutShown = s.tut;
-    $('coachText').innerHTML = `<small style="color:var(--gold)">${s.tut + 1}/${TUT.length}</small> ${st.text}`;
+    tutShown = s.tut; tutText = text;
+    $('coachText').innerHTML = text; hydrateIcons($('coachText'));
+    $('coachBar').style.width = 100 * s.tut / (TUT.length - 1) + '%';
     $('coachOk').hidden = !st.ok;
   }
+  // the arrow is set for the shown spot once, so turning it by hand still works
+  const p = guide && guide.part, gk = p ? [p.t, p.x, p.y, p.d].join() : '';
+  if (p && p.t === tool && gk !== guideKey) { guideKey = gk; setRot(p.d); }
+  view.guide = guide && s.tut > 0 && (!gesture || gesture.mode === 'belt') ? guide : null;
   $('coach').hidden = sheetKind !== null && sheetKind !== 'inspect';
-  if (st.hi) {
-    const el = $(st.hi) || toolsEl.querySelector(`[data-tool="${st.hi}"]`);
+  const hi = guide ? (guide.kind === 'belt' ? 'belt' : guide.part.t) : st.guide ? null : st.hi;
+  if (hi && hi !== tool) {
+    const el = $(hi) || toolsEl.querySelector(`[data-tool="${hi}"]`);
     if (el) el.classList.add('hi');
   }
   if (st.tiles) view.hiTiles = st.tiles();

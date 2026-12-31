@@ -45,7 +45,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   /* Desktop: the coach card sits in the left margin beside the land, not over its top rows. */
   #coach { left:12px; right:auto; width:clamp(240px, 25vw, 300px); margin:0; top:calc(env(safe-area-inset-top) + 64px); }
 }
-#coach p { margin:0 0 6px; font-size:14px; line-height:1.38; }
+#coach p { margin:0 0 6px; font-size:14px; line-height:1.38; } #coach.lesson p { font-size:16px; line-height:1.4; } #coach:not(.lesson) > .bar { display:none; }
+#coach > .bar { height:4px; margin-bottom:8px; } #coachText canvas { width:20px; height:20px; vertical-align:-4px; margin:0 2px; }
+#coachText .arrow { font-style:normal; color:var(--gold); margin:0 3px; }
 .coachRow { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 #coachOk { background:var(--red); border:0; border-radius:9px; padding:6px 14px; font-weight:700; }
 .link { background:none; border:0; color:var(--dim); font-size:12px; text-decoration:underline; padding:4px; margin-left:auto; }
@@ -142,4 +144,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #coach { top:calc(env(safe-area-inset-top) + 68px); } #pausedBanner { top:calc(env(safe-area-inset-top) + 70px); }
   body.rushing #coach { top:calc(env(safe-area-inset-top) + 108px); }
   body.rushing #pausedBanner { top:calc(env(safe-area-inset-top) + 110px); }
+}
+/* sideways phones: the card on the left and notices on the right, so the land between stays clear */
+@media (max-height: 500px) and (min-width: 640px) {
+  #coach { left:8px; right:auto; width:min(260px, 36vw); margin:0; top:calc(env(safe-area-inset-top) + 58px); }
+  #toasts { left:auto; right:8px; transform:none; align-items:flex-end; width:min(260px, 36vw); }
 }
